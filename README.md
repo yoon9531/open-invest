@@ -11,6 +11,9 @@
 - [설계 문서](docs/design/2026-12-08-auto-trading-agent-design.md)
 - [개념 정리](docs/concepts/README.md)
 - [검증 방식](docs/concepts/03-validation.md#이-프로젝트의-검증-절차)
+- [시험 기록부](docs/research/trial-ledger.md): 지금까지 돌린 검증과 결과
+- [외부 자료 검토](docs/research/external-skills-review.md): 참고한 외부 스킬 저장소와 반영할 항목
+- 작업 절차는 `.claude/skills/`의 프로젝트 스킬에 있다(검증, 전략 제안, 진단, 리서치, 실거래 안전, 대조, 운영, 리포트).
 
 ## 실행
 

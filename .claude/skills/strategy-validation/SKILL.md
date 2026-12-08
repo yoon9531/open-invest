@@ -49,3 +49,8 @@ description: 전략이나 파라미터를 새로 만들거나 바꿔서 성과�
 ## 기각했을 때
 
 PR을 열지 않는다. 무엇을 시험했고 어느 기준에서 떨어졌는지 성윤님께 보고한다.
+
+## 관련 스킬과 기록
+
+- 돌리기 전에 가설과 후보 수를 `docs/research/trial-ledger.md`에 적고, 돌린 뒤 결과를 채운다. 미달한 시험도 지우지 않는다.
+- 미달 원인을 찾을 때는 `backtest-diagnosis`, PR을 쓸 때는 `strategy-proposal`, 구조를 바꿀 때는 `strategy-research`.
