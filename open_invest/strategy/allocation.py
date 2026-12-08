@@ -198,3 +198,52 @@ class VolTarget(_SingleAssetExposure):
         if p.trend_filter:
             w = w.where(c > c.rolling(p.regime_ma, min_periods=p.regime_ma).mean(), 0.0)
         self._weight = w
+
+
+@dataclass(frozen=True)
+class RotationParams:
+    symbols: tuple[str, ...] = SECTORS
+    safe_symbol: str | None = None
+    lookback: int = 126  # 순위에 쓰는 수익률 기간
+    top_n: int = 3
+    rebalance_every: int = 21
+    max_weight: float = 0.98
+    band: float = 0.03
+
+
+class Rotation:
+    """후보 ETF 중 최근 수익률 상위 top_n개를 같은 비중으로 보유한다.
+
+    수익률이 0 이하인 자리는 비워 두거나 안전 자산으로 채운다(절대 모멘텀).
+    rebalance_every 거래일마다만 교체한다.
+    """
+
+    def __init__(self, params: RotationParams | None = None):
+        self.p = params or RotationParams()
+
+    def prepare(self, panel: Panel) -> None:
+        p = self.p
+        self._close = panel.close.ffill()
+        self._syms = [s for s in p.symbols if s in panel.close.columns]
+        c = self._close[self._syms]
+        self._mom = c / c.shift(p.lookback) - 1.0
+        self._listed = panel.close.notna().cummax()
+        self._idx = {d: i for i, d in enumerate(panel.dates)}
+
+    def targets(self, date: pd.Timestamp) -> dict[str, float]:
+        p = self.p
+        mom = self._mom.loc[date].dropna().sort_values(ascending=False)
+        slot = p.max_weight / p.top_n
+        tg = {s: slot for s in mom.index[: p.top_n] if mom[s] > 0}
+        empty = p.top_n - len(tg)
+        if empty and p.safe_symbol and p.safe_symbol in self._listed.columns and bool(self._listed.at[date, p.safe_symbol]):
+            tg[p.safe_symbol] = tg.get(p.safe_symbol, 0.0) + slot * empty
+        return tg
+
+    def on_close(self, date, positions, equity, guard) -> Decision:
+        if self._idx[date] % self.p.rebalance_every != 0:
+            return Decision()
+        prices = self._close.loc[date]
+        tg = self.targets(date)
+        px = {s: float(prices[s]) for s in set(tg) | set(positions) if pd.notna(prices.get(s))}
+        return Decision(rebalance_orders(tg, positions, px, equity, guard, self.p.band, "rotation"))

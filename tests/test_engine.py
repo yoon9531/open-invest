@@ -214,7 +214,7 @@ def test_index_regime_holds_in_uptrend_exits_in_downtrend_no_lookahead(synth):
     pd.testing.assert_series_equal(r.equity.loc[: dates[220]], r2.equity, check_names=False)
 
 
-@pytest.mark.parametrize("name", ["graded_exposure", "vol_target"])
+@pytest.mark.parametrize("name", ["graded_exposure", "vol_target"])  # SPY만 쓰는 전략
 def test_exposure_strategies_no_lookahead_and_bounded(synth, name):
     from open_invest.strategy.registry import load_spec
 
@@ -224,3 +224,21 @@ def test_exposure_strategies_no_lookahead_and_bounded(synth, name):
     part = run_backtest(synth.truncate(cut_date), spec.build(), costs=spec.costs, limits=spec.limits)
     pd.testing.assert_series_equal(full.equity.loc[:cut_date], part.equity, check_names=False)
     assert full.exposure.max() <= 1.0 + 1e-9 and full.exposure.max() > 0.3
+
+
+def test_rotation_picks_winners_and_skips_negative_momentum():
+    import numpy as np
+    from open_invest.strategy.allocation import Rotation, RotationParams
+
+    n = 200
+    dates = pd.bdate_range("2020-01-01", periods=n)
+    def mk(a, b):
+        px = np.linspace(a, b, n)
+        return pd.DataFrame({"open": px, "high": px, "low": px, "close": px, "volume": 1e6}, index=dates)
+    panel = panel_from_frames({"UP": mk(100, 200), "FLAT": mk(100, 105), "DOWN": mk(100, 60)})
+    st = Rotation(RotationParams(symbols=("UP", "FLAT", "DOWN"), lookback=20, top_n=3, rebalance_every=5))
+    r = run_backtest(panel, st, costs=FREE, limits=NO_LIMITS, record_weights=True)
+    last = r.weights.iloc[-1]
+    assert last["UP"] > 0.25 and last["FLAT"] > 0.25
+    assert "DOWN" not in last or last["DOWN"] == 0.0  # 수익률이 음수인 종목은 사지 않는다
+    assert r.exposure.iloc[-1] < 0.75  # 빈 자리는 현금
