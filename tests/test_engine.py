@@ -212,3 +212,15 @@ def test_index_regime_holds_in_uptrend_exits_in_downtrend_no_lookahead(synth):
     cut = panel.truncate(dates[220])
     r2 = run_backtest(cut, IndexRegime(IndexRegimeParams(regime_ma=50)), costs=FREE, limits=NO_LIMITS)
     pd.testing.assert_series_equal(r.equity.loc[: dates[220]], r2.equity, check_names=False)
+
+
+@pytest.mark.parametrize("name", ["graded_exposure", "vol_target"])
+def test_exposure_strategies_no_lookahead_and_bounded(synth, name):
+    from open_invest.strategy.registry import load_spec
+
+    spec = load_spec(f"strategies/{name}.yaml")
+    full = run_backtest(synth, spec.build(), costs=spec.costs, limits=spec.limits)
+    cut_date = synth.dates[900]
+    part = run_backtest(synth.truncate(cut_date), spec.build(), costs=spec.costs, limits=spec.limits)
+    pd.testing.assert_series_equal(full.equity.loc[:cut_date], part.equity, check_names=False)
+    assert full.exposure.max() <= 1.0 + 1e-9 and full.exposure.max() > 0.3

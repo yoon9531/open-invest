@@ -106,3 +106,95 @@ class IndexRegime:
         tg = self.targets(date)
         px = {s: float(prices[s]) for s in set(tg) | set(positions) if pd.notna(prices.get(s))}
         return Decision(rebalance_orders(tg, positions, px, equity, guard, self.p.band, "regime"))
+
+
+SECTORS = ("XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB")
+
+
+def realized_vol(close: pd.Series, lookback: int) -> pd.Series:
+    """최근 lookback일 일간 수익률의 연율 변동성."""
+    return close.pct_change().rolling(lookback, min_periods=lookback).std() * math.sqrt(252)
+
+
+class _SingleAssetExposure:
+    """위험 자산 하나의 비중을 날짜별로 미리 계산해 두고 따라가는 전략의 공통 부분."""
+
+    p: object
+    _weight: pd.Series
+
+    def on_close(self, date, positions, equity, guard) -> Decision:
+        sym = self.p.risk_symbol
+        price = self._close.at[date, sym]
+        w = float(self._weight.loc[date])
+        tg = {sym: w} if w > 0 else {}
+        px = {sym: float(price)} if pd.notna(price) else {}
+        return Decision(rebalance_orders(tg, positions, px, equity, guard, self.p.band, self.reason))
+
+
+@dataclass(frozen=True)
+class GradedExposureParams:
+    risk_symbol: str = "SPY"
+    regime_ma: int = 200
+    vol_lookback: int = 20
+    vol_threshold: float = 0.20  # 실현 변동성이 이 아래면 '조용함'
+    breadth_ma: int = 200
+    floor: float = 0.0  # 세 신호가 모두 나쁠 때의 비중
+    max_weight: float = 0.98
+    band: float = 0.05
+
+
+class GradedExposure(_SingleAssetExposure):
+    """추세, 변동성, 시장 폭 세 신호의 점수로 지수 비중을 100/75/50/바닥으로 조절한다."""
+
+    reason = "graded"
+
+    def __init__(self, params: GradedExposureParams | None = None):
+        self.p = params or GradedExposureParams()
+
+    def prepare(self, panel: Panel) -> None:
+        p = self.p
+        self._close = panel.close.ffill()
+        c = self._close[p.risk_symbol]
+        trend = c > c.rolling(p.regime_ma, min_periods=p.regime_ma).mean()
+        calm = realized_vol(c, p.vol_lookback) < p.vol_threshold
+        secs = [s for s in SECTORS if s in panel.close.columns]
+        sc = self._close[secs]
+        ma = sc.rolling(p.breadth_ma, min_periods=p.breadth_ma).mean()
+        valid = ma.notna()
+        above = (sc > ma) & valid
+        frac = above.sum(axis=1) / valid.sum(axis=1).where(valid.sum(axis=1) > 0)
+        breadth = (frac >= 0.5).where(frac.notna(), trend)  # 섹터 ETF가 없던 시기는 추세 신호로 대신한다
+        score = trend.astype(int) + calm.astype(int) + breadth.astype(bool).astype(int)
+        level = score.map({3: 1.0, 2: 0.75, 1: 0.5, 0: p.floor})
+        ready = c.rolling(p.regime_ma, min_periods=p.regime_ma).mean().notna()
+        self._weight = (level * p.max_weight).where(ready, 0.0)
+
+
+@dataclass(frozen=True)
+class VolTargetParams:
+    risk_symbol: str = "SPY"
+    target_vol: float = 0.10
+    vol_lookback: int = 20
+    trend_filter: bool = False
+    regime_ma: int = 200
+    max_weight: float = 0.98
+    band: float = 0.05
+
+
+class VolTarget(_SingleAssetExposure):
+    """지수 비중 = 목표 변동성 ÷ 최근 실현 변동성(최대 max_weight). 추세 필터는 선택."""
+
+    reason = "vol_target"
+
+    def __init__(self, params: VolTargetParams | None = None):
+        self.p = params or VolTargetParams()
+
+    def prepare(self, panel: Panel) -> None:
+        p = self.p
+        self._close = panel.close.ffill()
+        c = self._close[p.risk_symbol]
+        vol = realized_vol(c, p.vol_lookback)
+        w = (p.target_vol / vol).clip(upper=1.0).fillna(0.0) * p.max_weight
+        if p.trend_filter:
+            w = w.where(c > c.rolling(p.regime_ma, min_periods=p.regime_ma).mean(), 0.0)
+        self._weight = w

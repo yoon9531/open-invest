@@ -134,7 +134,8 @@ def evaluate(
         fixed = rb.fixed_candidates(panel, spec, start, end)
         conc = rb.year_concentration(wf.equity)
         shuffle = rb.timing_shuffle(panel, wf.weights)
-        trials = (n_trials if n_trials is not None else 0) + len(spec.grid)
+        # 기록부에는 이번 가설도 미리 적혀 있으므로 그대로 쓴다
+        trials = n_trials if n_trials else len(spec.grid)
         sr_std = float(fixed["daily_sharpe"].std()) if len(fixed) > 1 else 0.0
         if sr_std == 0.0:  # 후보가 하나뿐이면 귀무가설의 표준오차로 대신한다
             sr_std = 1.0 / (len(wf.equity) - 1) ** 0.5
