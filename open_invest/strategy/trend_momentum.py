@@ -3,7 +3,8 @@
 - 국면: 지수(SPY)가 장기 이동평균 위에 있을 때만 새로 산다.
 - 선택: 자기 추세 이동평균 위에 있는 종목 중 최근 수익률이 높은 순으로 고른다.
 - 청산: 추세 이동평균 아래로 내려가거나, 순위에서 밀리거나, 손절가에 닿으면 판다.
-- 손절: 종가 − ATR × 배수. 가격이 오르면 따라 올린다(내리지는 않는다).
+- 손절: 종가 − ATR × 배수. trailing_stop이 켜져 있으면 가격이 오를 때 따라 올린다.
+  꺼져 있으면 진입 때 정한 값에 고정하고, 청산은 추세 이탈과 순위 이탈이 맡는다.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ class TrendMomentumParams:
     rebalance_every: int = 5  # 신규 진입과 순위 점검 주기(거래일)
     atr_period: int = 20
     stop_atr_mult: float = 3.0
+    trailing_stop: bool = True  # False면 손절가를 진입 때 값에 고정한다
     min_price: float = 5.0
 
 
@@ -71,7 +73,7 @@ class TrendMomentum:
             if pd.notna(c) and pd.notna(m) and c < m:
                 decision.orders.append(Order(sym, "SELL", pos.qty, "trend_exit"))
                 selling.add(sym)
-            elif pd.notna(c) and pd.notna(a):
+            elif p.trailing_stop and pd.notna(c) and pd.notna(a):
                 new_stop = c - p.stop_atr_mult * a
                 if new_stop > pos.stop:
                     decision.stops[sym] = float(new_stop)

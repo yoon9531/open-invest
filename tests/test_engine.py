@@ -135,7 +135,38 @@ def test_spec_loads_and_report_runs(synth):
     from open_invest.strategy.registry import load_spec
 
     spec = load_spec("strategies/trend_momentum.yaml")
-    assert len(spec.grid) == 6 and spec.limits.dd_halt == 0.15 and spec.costs.round_trip == pytest.approx(0.003)
+    assert len(spec.grid) == 24 and spec.limits.dd_halt == 0.15 and spec.costs.round_trip == pytest.approx(0.003)
     assert spec.build({"top_n": 3}).p.top_n == 3
-    text = render(evaluate(synth, spec, holdout_days=100), spec, "합성")
+    text = render(evaluate(synth, spec, holdout_days=100), spec, "합성")  # 후보 24개
     assert "통과 기준" in text and "SPY 단순 보유" in text and "구간별" in text
+
+
+def test_fixed_stop_does_not_trail():
+    n = 400
+    up = [50 * (1.003**i) for i in range(n)]
+    p = panel_from_frames({
+        "SPY": frame(up, up, up, up),
+        "A": frame(up, [x * 1.01 for x in up], [x * 0.99 for x in up], up),
+    })
+
+    class Spy:
+        """전략을 감싸 손절가 변경 요청이 있었는지만 기록한다."""
+
+        def __init__(self, inner):
+            self.inner, self.stop_updates, self.buys = inner, 0, 0
+
+        def prepare(self, panel):
+            self.inner.prepare(panel)
+
+        def on_close(self, *a):
+            d = self.inner.on_close(*a)
+            self.stop_updates += len(d.stops)
+            self.buys += sum(o.side == "BUY" for o in d.orders)
+            return d
+
+    trailing = Spy(TrendMomentum(TrendMomentumParams(top_n=1, trailing_stop=True)))
+    fixed = Spy(TrendMomentum(TrendMomentumParams(top_n=1, trailing_stop=False)))
+    run_backtest(p, trailing)
+    run_backtest(p, fixed)
+    assert trailing.buys > 0 and fixed.buys > 0
+    assert trailing.stop_updates > 0 and fixed.stop_updates == 0

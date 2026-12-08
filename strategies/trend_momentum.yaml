@@ -1,7 +1,7 @@
 # 핵심 전략: 국면 필터 + 추세·모멘텀 스윙
 # 이 파일을 바꾸는 일은 PR 승인을 거친다. 바꿀 때마다 version을 올린다.
 name: trend_momentum
-version: 1
+version: 2
 status: draft  # draft → paper(가상 운용 승인) → live(실계좌 승인)
 
 params:
@@ -14,6 +14,7 @@ params:
   rebalance_every: 5
   atr_period: 20
   stop_atr_mult: 3.0
+  trailing_stop: true
   min_price: 5.0
 
 risk:
@@ -32,3 +33,5 @@ costs:  # 가정값. 왕복 약 0.3%
 grid:
   momentum_lookback: [63, 126, 189]
   stop_atr_mult: [2.5, 3.5]
+  trailing_stop: [true, false]
+  top_n: [5, 10]
