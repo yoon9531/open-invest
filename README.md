@@ -10,6 +10,7 @@
 
 - [설계 문서](docs/design/2026-12-08-auto-trading-agent-design.md)
 - [개념 정리](docs/concepts/README.md)
+- [검증 방식](docs/concepts/03-validation.md#이-프로젝트의-검증-절차)
 
 ## 실행
 
@@ -22,7 +23,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 # 실제 일봉 받기(Yahoo Finance, 백테스트용) → data/daily/종목.csv
 .venv/bin/python scripts/download_daily.py --universe universe/us_large.txt
-.venv/bin/python -m open_invest.backtest.run --data data/daily --strategy strategies/v1.yaml
+.venv/bin/python -m open_invest.backtest.run --data data/daily --baseline-ref main
 ```
 
 `data/` 폴더는 저장소에 올라가지 않는다. 국면 판정에 쓰는 `SPY.csv`는 반드시 있어야 한다.

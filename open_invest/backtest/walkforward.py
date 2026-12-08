@@ -34,6 +34,10 @@ class WalkForwardResult:
     traded_notional: float
     selections: list[tuple[Window, dict, float]]  # (구간, 고른 파라미터, 조정 구간 점수)
     candidates_tried: int
+    exposure: pd.Series | None = None
+    window_returns: list[float] | None = None  # 시험 구간별 수익률
+    halt_count: int = 0
+    warn_count: int = 0
 
 
 def make_windows(
@@ -67,6 +71,7 @@ def walk_forward(
         raise ValueError("데이터가 워크포워드 구간 하나를 만들기에도 부족합니다.")
     common = dict(initial_cash=initial_cash, costs=costs, limits=limits)
     pieces, trades, selections, traded = [], [], [], 0.0
+    exposures, window_returns, halts, warns = [], [], 0, 0
     capital = initial_cash
     for w in windows:
         best, best_score = None, float("-inf")
@@ -80,6 +85,10 @@ def walk_forward(
         # 각 시험 구간은 현금에서 새로 시작한다. 구간별 수익률을 이어 붙인다.
         pieces.append(r.equity / initial_cash * capital)
         capital = float(pieces[-1].iloc[-1])
+        exposures.append(r.exposure)
+        window_returns.append(float(r.equity.iloc[-1] / initial_cash - 1.0))
+        halts += r.halt_count
+        warns += r.warn_count
         trades.extend(r.trades)
         traded += r.traded_notional
     return WalkForwardResult(
@@ -88,4 +97,8 @@ def walk_forward(
         traded_notional=traded,
         selections=selections,
         candidates_tried=len(grid),
+        exposure=pd.concat(exposures),
+        window_returns=window_returns,
+        halt_count=halts,
+        warn_count=warns,
     )

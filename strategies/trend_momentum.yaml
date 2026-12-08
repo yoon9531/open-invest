@@ -1,5 +1,5 @@
-# 핵심 전략 v1: 국면 필터 + 추세·모멘텀 스윙
-# 파라미터는 출발점이며 아직 실제 시세로 검증하지 않았다.
+# 핵심 전략: 국면 필터 + 추세·모멘텀 스윙
+# 이 파일을 바꾸는 일은 PR 승인을 거친다. 바꿀 때마다 version을 올린다.
 name: trend_momentum
 version: 1
 status: draft  # draft → paper(가상 운용 승인) → live(실계좌 승인)

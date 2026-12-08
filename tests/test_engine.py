@@ -134,8 +134,8 @@ def test_spec_loads_and_report_runs(synth):
     from open_invest.backtest.run import evaluate, render
     from open_invest.strategy.registry import load_spec
 
-    spec = load_spec("strategies/v1.yaml")
+    spec = load_spec("strategies/trend_momentum.yaml")
     assert len(spec.grid) == 6 and spec.limits.dd_halt == 0.15 and spec.costs.round_trip == pytest.approx(0.003)
     assert spec.build({"top_n": 3}).p.top_n == 3
     text = render(evaluate(synth, spec, holdout_days=100), spec, "합성")
-    assert "통과 기준" in text and "SPY 단순 보유" in text
+    assert "통과 기준" in text and "SPY 단순 보유" in text and "구간별" in text

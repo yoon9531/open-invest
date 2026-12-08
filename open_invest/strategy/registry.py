@@ -31,7 +31,11 @@ class StrategySpec:
 
 
 def load_spec(path: str | Path) -> StrategySpec:
-    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    return parse_spec(Path(path).read_text(encoding="utf-8"))
+
+
+def parse_spec(text: str) -> StrategySpec:
+    raw = yaml.safe_load(text)
     if raw["name"] not in STRATEGIES:
         raise ValueError(f"알 수 없는 전략: {raw['name']}")
     grid_axes = raw.get("grid") or {}
