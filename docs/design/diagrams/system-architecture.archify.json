@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "open-invest 자동매매 에이전트 구조",
+    "locale": "ko",
+    "output": ".archify/design-open-invest-20261208-085310/system-architecture.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "backend": { "label": "프로그램 모듈" },
+        "database": { "label": "저장소(로컬)" },
+        "security": { "label": "안전 관문" },
+        "cloud": { "label": "승인 창구" },
+        "external": { "label": "외부(사람·서비스)" }
+      }
+    }
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "owner", "type": "external", "icon": "person", "label": "성윤님", "sublabel": "검토와 승인" },
+    { "id": "github", "type": "cloud", "label": "GitHub 초안 PR", "sublabel": "병합이 곧 승인", "explanation": "전략 파일, 전략 로직, 위험 한도, 통과 기준을 바꾸는 일은 초안 PR로만 반영된다. 본문이 제안서 역할을 한다." },
+    { "id": "improve", "type": "backend", "label": "개선 루프", "sublabel": "진단·가설·제안", "href": "improvement-loop.html", "explanation": "성과와 거래 기록을 보고 개선 후보를 만든다. 후보는 검증을 통과해야 제안된다. 자세한 흐름은 연결된 다이어그램에 있다." },
+    { "id": "backtest", "type": "backend", "label": "백테스트·검증", "sublabel": "워크포워드·강건성", "explanation": "일봉 이벤트 방식 엔진. 종가에 신호를 내고 다음 날 시가에 체결한다. 조정 3년, 시험 1년을 밀어 가며 표본 외 성과를 잰다." },
+    { "id": "data", "type": "database", "label": "일봉 데이터", "sublabel": "로컬 보관, 저장소 제외" },
+    { "id": "yahoo", "type": "external", "label": "Yahoo Finance", "sublabel": "백테스트용 과거 일봉" },
+    { "id": "strategy", "type": "backend", "label": "전략", "sublabel": "자산군 분산 추세", "tag": "strategies/*.yaml", "explanation": "주식, 국채, 금 ETF 6개에 같은 비중을 배정하고 각 자산이 자기 이동평균 위에 있을 때만 보유한다. 백테스트, 가상 계좌, 실거래가 같은 전략 코드를 쓴다." },
+    { "id": "runner", "type": "backend", "label": "상시 구동 루프", "sublabel": "주문 상태·재시작 복구", "explanation": "장 시작 전 신호 계산, 장중 주문과 체결 확인, 마감 후 계좌 대조와 기록을 맡는다. 프로세스는 하나만 돈다." },
+    { "id": "risk", "type": "security", "label": "위험 관문", "sublabel": "비중·일일 2%·낙폭 10/15%", "tag": "모든 주문이 통과", "explanation": "하루 손실 2%면 신규 진입 중단, 낙폭 10%면 보유 절반 축소, 15%면 전량 청산 후 정지한다. 정지는 성윤님만 풀 수 있다." },
+    { "id": "paper", "type": "backend", "label": "가상 브로커", "sublabel": "실시간 시세, 가짜 체결", "explanation": "토스에는 모의투자 서버가 없어 가상 계좌를 직접 구현한다. 실계좌 전에 4~8주 운용한다." },
+    { "id": "tossb", "type": "backend", "label": "토스 브로커", "sublabel": "기본은 모의 실행", "tag": "금액 상한", "explanation": "실거래 설정이 명시적으로 켜져 있고 주문 금액이 상한 이하일 때만 실제 주문이 나간다. 모든 주문에 중복 방지 식별자를 붙인다." },
+    { "id": "toss", "type": "external", "label": "토스증권 오픈API", "sublabel": "REST·웹소켓, 허용 IP", "tag": "손절 조건주문", "explanation": "손절은 토스 서버의 조건주문으로 걸어 봇이 멈춰도 동작하게 한다. 토큰은 클라이언트당 하나만 유효하다." },
+    { "id": "state", "type": "database", "label": "상태 저장 SQLite", "sublabel": "주문·체결·포지션·자산" },
+    { "id": "report", "type": "backend", "label": "성과 리포트", "sublabel": "일일·주간·월간" }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "고정 IP 서버(서울) · 2~5단계에서 구현", "wraps": ["runner", "risk", "paper", "tossb", "state", "report"] }
+  ],
+  "connections": [
+    { "id": "download-bars", "from": "yahoo", "to": "data", "label": "일봉 내려받기", "variant": "dashed" },
+    { "id": "bars-to-backtest", "from": "data", "to": "backtest", "label": "과거 일봉" },
+    { "id": "strategy-to-backtest", "from": "strategy", "to": "backtest", "label": "같은 전략 코드" },
+    { "id": "backtest-to-improve", "from": "backtest", "to": "improve", "label": "검증 리포트" },
+    { "id": "improve-to-pr", "from": "improve", "to": "github", "label": "통과 시 제안", "variant": "emphasis" },
+    { "id": "owner-merges", "from": "owner", "to": "github", "label": "검토·병합", "variant": "security" },
+    { "id": "merged-strategy", "from": "github", "to": "strategy", "label": "병합분만 반영", "variant": "security" },
+    { "id": "signals", "from": "strategy", "to": "runner", "label": "매매 신호", "variant": "emphasis" },
+    { "id": "orders-to-risk", "from": "runner", "to": "risk", "label": "모든 주문", "variant": "security" },
+    { "id": "risk-to-paper", "from": "risk", "to": "paper", "label": "가상 주문" },
+    { "id": "risk-to-toss", "from": "risk", "to": "tossb", "label": "승격 후 실주문", "variant": "dashed" },
+    { "id": "broker-to-api", "from": "tossb", "to": "toss", "label": "지정가·조건주문" },
+    { "id": "fills", "from": "toss", "to": "runner", "label": "체결 이벤트", "variant": "dashed" },
+    { "id": "persist", "from": "runner", "to": "state", "label": "상태 기록" },
+    { "id": "state-to-report", "from": "state", "to": "report", "label": "거래 기록" },
+    { "id": "report-to-improve", "from": "report", "to": "improve", "label": "관찰" },
+    { "id": "report-to-owner", "from": "report", "to": "owner", "label": "리포트", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "rose", "title": "지켜야 할 한도", "items": ["계좌 낙폭 15%에서 전량 청산 후 정지", "하루 손실 2%면 그날 신규 진입 중단", "실주문은 명시적 설정과 금액 상한이 있을 때만"] },
+    { "dot": "violet", "title": "승인", "items": ["전략·위험 한도·통과 기준 변경은 PR 병합으로만 반영", "실계좌 승격은 별도 PR로 다시 승인", "검증 미달 후보는 PR 없이 기각 사유만 보고"] },
+    { "dot": "amber", "title": "지금 구현된 범위", "items": ["있음: 데이터, 전략, 위험 한도, 백테스트·검증", "아직 없음: 브로커, 상시 구동 루프, 리포트, 개선 루프 자동화", "자산군 분산 추세 전략은 PR #2 승인 대기"] },
+    { "dot": "slate", "title": "공개하지 않는 것", "items": ["API 키와 토큰은 환경 변수로만", "시세 데이터·잔고·계좌 정보는 저장소에 올리지 않음"] }
+  ]
+}
