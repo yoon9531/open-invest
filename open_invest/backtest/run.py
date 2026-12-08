@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import argparse
 import subprocess
+
+import pandas as pd
 from pathlib import Path
 
 from open_invest.backtest.engine import NO_LIMITS, run_backtest
+from open_invest.backtest import robustness as rb
 from open_invest.backtest.metrics import TRADING_DAYS, summarize
 from open_invest.backtest.walkforward import WalkForwardResult, walk_forward
 from open_invest.data.bars import Panel, load_csv_dir
@@ -59,26 +62,38 @@ def _wf_summary(wf: WalkForwardResult) -> dict:
     return s
 
 
+SUB_START = "2009-01-01"  # 전체 기간과 별도로 이 날짜 이후 구간에서도 같은 기준을 요구한다
+
+
+def _slice_summary(equity, trades, exposure, start) -> dict:
+    eq = equity[equity.index >= start]
+    tr = [t for t in trades if t.exit_date >= start]
+    ex = exposure[exposure.index >= start] if exposure is not None else None
+    return summarize(eq, tr, 0.0, ex)
+
+
 def evaluate(
     panel: Panel,
     spec: StrategySpec,
     holdout_days: int = TRADING_DAYS,
     baseline: StrategySpec | None = None,
+    robustness: bool = False,
+    n_trials: int | None = None,
 ) -> dict:
     """워크포워드 표본 외 성과, 비용 2배 시험, SPY 단순 보유를 같은 구간에서 비교한다.
 
     마지막 holdout_days는 최종 확인 기간으로 떼어 두고 여기서는 쓰지 않는다.
     baseline을 주면 변경 전 전략을 같은 구간, 같은 비용으로 돌려 함께 보여 준다.
+    robustness를 켜면 강건성 점검을 추가로 돌리고 통과 조건에 넣는다.
     """
     if holdout_days:
         panel = panel.truncate(panel.dates[-holdout_days - 1])
     common = dict(warmup=TRADING_DAYS, train_days=3 * TRADING_DAYS, test_days=TRADING_DAYS)
-    wf = walk_forward(panel, spec.build, spec.grid, costs=spec.costs, limits=spec.limits, **common)
+    wf = walk_forward(panel, spec.build, spec.grid, costs=spec.costs, limits=spec.limits, record_weights=robustness, **common)
     wf2 = walk_forward(panel, spec.build, spec.grid, costs=spec.costs.scaled(2), limits=spec.limits, **common)
     start, end = wf.equity.index[0], wf.equity.index[-1]
     bh = run_backtest(
-        panel, BuyAndHold(spec.params.get("regime_symbol", "SPY")),
-        costs=spec.costs, limits=NO_LIMITS, start=start, end=end,
+        panel, BuyAndHold("SPY"), costs=spec.costs, limits=NO_LIMITS, start=start, end=end,
     )
     cols: dict[str, dict] = {}
     wf0 = None
@@ -94,13 +109,47 @@ def evaluate(
         "비용 2배에서도 수익 양수": s2["total_return"] > 0,
         "거래 수 100건 이상": s.get("trades", 0) >= 100,
     }
+    sub = None
+    sub_start = pd.Timestamp(SUB_START)
+    if start < sub_start < end:
+        ss = _slice_summary(wf.equity, wf.trades, wf.exposure, sub_start)
+        ss2 = _slice_summary(wf2.equity, wf2.trades, wf2.exposure, sub_start)
+        sb = _slice_summary(bh.equity, [], bh.exposure, sub_start)
+        sub = {"전략": ss, "비용 2배": ss2, "SPY 단순 보유": sb}
+        checks.update({
+            f"{sub_start.year}년 이후: 최대 낙폭 {spec.limits.dd_halt:.0%} 이내": ss["max_drawdown"] <= spec.limits.dd_halt,
+            f"{sub_start.year}년 이후: 칼마 지수가 SPY 이상": ss["calmar"] >= sb["calmar"],
+            f"{sub_start.year}년 이후: 비용 2배에서도 수익 양수": ss2["total_return"] > 0,
+        })
     bh_year, prev = [], float(bh.equity.iloc[0])
     for w, _, _ in wf.selections:
         cur = float(bh.equity.loc[w.test_end])
         bh_year.append(cur / prev - 1.0)
         prev = cur
+    robust = None
+    if robustness:
+        wf3 = walk_forward(panel, spec.build, spec.grid, costs=spec.costs.scaled(3), limits=spec.limits, **common)
+        wfd = walk_forward(panel, spec.build, spec.grid, costs=spec.costs, limits=spec.limits, fill_delay=1, **common)
+        s3, sd = _wf_summary(wf3), _wf_summary(wfd)
+        fixed = rb.fixed_candidates(panel, spec, start, end)
+        conc = rb.year_concentration(wf.equity)
+        shuffle = rb.timing_shuffle(panel, wf.weights)
+        trials = (n_trials if n_trials is not None else 0) + len(spec.grid)
+        sr_std = float(fixed["daily_sharpe"].std()) if len(fixed) > 1 else 0.0
+        if sr_std == 0.0:  # 후보가 하나뿐이면 귀무가설의 표준오차로 대신한다
+            sr_std = 1.0 / (len(wf.equity) - 1) ** 0.5
+        dsr = rb.deflated_sharpe(wf.equity.pct_change(), trials, sr_std)
+        ok_frac = float((fixed["max_drawdown"] <= spec.limits.dd_halt).mean())
+        robust = {"cost3": s3, "delay": sd, "fixed": fixed, "conc": conc, "shuffle": shuffle,
+                  "dsr": dsr, "trials": trials, "ok_frac": ok_frac}
+        checks.update({
+            "진입 1일 지연에서도 칼마 지수가 SPY 이상": sd["calmar"] >= b["calmar"],
+            "후보 과반이 고정 운용에서 낙폭 한도 이내": ok_frac > 0.5 or (len(fixed) == 1 and ok_frac == 1.0),
+            "가장 좋은 해의 수익이 전체의 50% 이하": conc["best_year_share"] <= 0.5,
+            "Deflated Sharpe 0.95 이상": dsr["dsr"] >= 0.95,
+        })
     return {
-        "columns": cols, "checks": checks, "wf": wf, "wf_baseline": wf0,
+        "columns": cols, "checks": checks, "wf": wf, "wf_baseline": wf0, "sub": sub, "robust": robust,
         "bh_window_returns": bh_year, "period": (start, end), "passed": all(checks.values()),
     }
 
@@ -112,16 +161,35 @@ def render(result: dict, spec: StrategySpec, source: str) -> str:
         f"### 검증 리포트: {spec.name} v{spec.version}",
         "",
         f"- 데이터: {source}",
-        f"- 표본 외 구간: {start.date()} ~ {end.date()} (시험 구간 {len(wf.selections)}개, 조정 3년 → 시험 1년)",
+        f"- 표본 외 구간: {start.date()} ~ {end.date()} (시험 구간 {len(wf.selections)}개, 조정 3년 → 시험 1년, 계좌는 구간을 넘어 이어짐)",
         f"- 구간당 시험한 후보 수: {wf.candidates_tried}",
         f"- 비용 가정: 왕복 {spec.costs.round_trip:.2%}",
         f"- 판정: {'통과' if result['passed'] else '미달'}",
         "",
         _table(result["columns"]),
         "",
-        "#### 통과 기준",
-        "",
     ]
+    if result["sub"]:
+        out += [f"#### {SUB_START[:4]}년 이후 구간만", "", _table(result["sub"]), ""]
+    rbs = result["robust"]
+    if rbs:
+        f, c, sh, d = rbs["fixed"], rbs["conc"], rbs["shuffle"], rbs["dsr"]
+        out += [
+            "#### 강건성", "",
+            "| 시험 | 연수익률 | 최대 낙폭 | 칼마 |", "|---|---|---|---|",
+            f"| 비용 3배 | {rbs['cost3']['cagr']*100:.1f}% | {rbs['cost3']['max_drawdown']*100:.1f}% | {rbs['cost3']['calmar']:.2f} |",
+            f"| 진입 1일 지연 | {rbs['delay']['cagr']*100:.1f}% | {rbs['delay']['max_drawdown']*100:.1f}% | {rbs['delay']['calmar']:.2f} |",
+            "",
+            f"- 후보 고정 운용({len(f)}개): 칼마 {f['calmar'].min():.2f} ~ {f['calmar'].max():.2f} (중앙값 {f['calmar'].median():.2f}), "
+            f"최대 낙폭 {f['max_drawdown'].min()*100:.1f}% ~ {f['max_drawdown'].max()*100:.1f}%, 낙폭 한도 이내 비율 {rbs['ok_frac']*100:.0f}%",
+            f"- 연도별: {c['years']}개 해 중 손실 {c['negative_years']}개 해, 가장 나쁜 해 {c['worst_year']}년 {c['worst_year_return']*100:+.1f}%, "
+            f"가장 좋은 해({c['best_year']}년)가 전체 수익의 {c['best_year_share']*100:.0f}%",
+            f"- 시점 뒤섞기 200회: 실제 칼마 {sh['actual_calmar']:.2f}(비용 전), 뒤섞은 중앙값 {sh['median_calmar']:.2f}, "
+            f"실제가 뒤섞은 결과의 {sh['calmar_percentile']*100:.0f}%보다 높음(샤프 기준 {sh['sharpe_percentile']*100:.0f}%)",
+            f"- Deflated Sharpe: {d['dsr']:.3f} (누적 시험 후보 {rbs['trials']}개, 우연으로 기대되는 최고 샤프 {d['sr0_annual']:.2f})",
+            "",
+        ]
+    out += ["#### 통과 기준", ""]
     out += [f"- [{'x' if ok else ' '}] {name}" for name, ok in result["checks"].items()]
     out += ["", "#### 구간별 수익률과 고른 파라미터", ""]
     head = "| 시험 구간 | " + ("변경 전 | " if wf0 else "") + "전략 | SPY | 고른 파라미터 |"
@@ -149,6 +217,8 @@ def main() -> None:
     src.add_argument("--data", help="종목별 일봉 CSV 폴더")
     src.add_argument("--synthetic", action="store_true", help="합성 데이터(엔진 점검용)")
     ap.add_argument("--baseline-ref", help="비교할 변경 전 전략 파일의 git 참조(예: main)")
+    ap.add_argument("--robustness", action="store_true", help="강건성 점검을 함께 돌리고 통과 조건에 넣는다")
+    ap.add_argument("--trials", type=int, help="지금까지 시험한 후보 수(기본: 시험 기록부에서 센다)")
     ap.add_argument("--out", help="리포트를 저장할 경로")
     args = ap.parse_args()
 
@@ -159,7 +229,8 @@ def main() -> None:
     else:
         panel = load_csv_dir(args.data)
         source = f"{args.data} ({len(panel.symbols)}종목, {panel.dates[0].date()} ~ {panel.dates[-1].date()})"
-    text = render(evaluate(panel, spec, baseline=baseline), spec, source)
+    trials = args.trials if args.trials is not None else (rb.ledger_trials() if args.robustness else None)
+    text = render(evaluate(panel, spec, baseline=baseline, robustness=args.robustness, n_trials=trials), spec, source)
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(text, encoding="utf-8")

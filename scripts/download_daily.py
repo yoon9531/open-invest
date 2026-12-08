@@ -1,6 +1,6 @@
 """Yahoo Finance에서 과거 일봉을 받아 data/daily/종목.csv로 저장한다.
 
-    python scripts/download_daily.py --universe universe/us_large.txt --start 2005-01-01
+    python scripts/download_daily.py --universe universe/us_large.txt --start 1993-01-01
 
 - 백테스트용이다. 실거래 판단에는 토스 시세를 쓴다.
 - 가격은 분할과 배당을 반영한 수정주가로 맞춘다(시가·고가·저가도 같은 비율로 조정).
@@ -53,7 +53,7 @@ def fetch(sym: str, start: str) -> list[tuple]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--universe", default="universe/us_large.txt")
-    ap.add_argument("--start", default="2005-01-01")
+    ap.add_argument("--start", default="1993-01-01")
     ap.add_argument("--out", default="data/daily")
     args = ap.parse_args()
 

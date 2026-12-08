@@ -1,7 +1,7 @@
 """워크포워드 검증.
 
 앞 구간(조정)에서 가장 좋았던 파라미터를 고르고, 바로 다음 구간(시험)에서만 성과를 잰다.
-시험 구간들을 이어 붙인 결과가 표본 외 성과다.
+시험 구간들을 하나의 계좌로 이어서 운용한 결과가 표본 외 성과다.
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ class WalkForwardResult:
     window_returns: list[float] | None = None  # 시험 구간별 수익률
     halt_count: int = 0
     warn_count: int = 0
+    weights: pd.DataFrame | None = None
 
 
 def make_windows(
@@ -53,6 +54,29 @@ def make_windows(
     return out
 
 
+class ScheduledStrategy:
+    """시험 구간마다 그 구간에 고른 전략으로 바꿔 가며 결정을 낸다.
+
+    계좌, 보유 종목, 위험 한도 상태는 엔진 쪽에서 끊기지 않고 이어진다.
+    """
+
+    def __init__(self, schedule: list[tuple[pd.Timestamp, object]]):
+        self.schedule = schedule  # (구간 시작일, 전략) 시작일 오름차순
+
+    def prepare(self, panel: Panel) -> None:
+        for _, st in self.schedule:
+            st.prepare(panel)
+
+    def on_close(self, date, positions, equity, guard):
+        current = self.schedule[0][1]
+        for start, st in self.schedule:
+            if date >= start:
+                current = st
+            else:
+                break
+        return current.on_close(date, positions, equity, guard)
+
+
 def walk_forward(
     panel: Panel,
     make_strategy: Callable[[dict], object],
@@ -65,40 +89,51 @@ def walk_forward(
     initial_cash: float = 10_000.0,
     costs: CostModel | None = None,
     limits: RiskLimits | None = None,
+    fill_delay: int = 0,
+    record_weights: bool = False,
 ) -> WalkForwardResult:
+    """구간마다 조정 구간 점수가 가장 좋은 후보를 고르고, 시험 구간들을 하나의 계좌로 이어서 운용한다.
+
+    시험 구간이 바뀌어도 계좌와 위험 한도 상태(낙폭 기준 고점 등)는 초기화되지 않는다.
+    """
     windows = make_windows(panel.dates, warmup, train_days, test_days)
     if not windows:
         raise ValueError("데이터가 워크포워드 구간 하나를 만들기에도 부족합니다.")
-    common = dict(initial_cash=initial_cash, costs=costs, limits=limits)
-    pieces, trades, selections, traded = [], [], [], 0.0
-    exposures, window_returns, halts, warns = [], [], 0, 0
-    capital = initial_cash
+    common = dict(initial_cash=initial_cash, costs=costs, limits=limits, fill_delay=fill_delay)
+    built = []
+    for params in grid:
+        st = make_strategy(params)
+        st.prepare(panel)  # 지표는 과거 값만 쓰므로 한 번 계산해 모든 구간에서 재사용한다
+        built.append(st)
+    selections, schedule = [], []
     for w in windows:
-        best, best_score = None, float("-inf")
-        for params in grid:
-            r = run_backtest(panel, make_strategy(params), start=w.train_start, end=w.train_end, **common)
-            s = summarize(r.equity)[score]
-            if s > best_score:
-                best, best_score = params, s
-        selections.append((w, best, best_score))
-        r = run_backtest(panel, make_strategy(best), start=w.test_start, end=w.test_end, **common)
-        # 각 시험 구간은 현금에서 새로 시작한다. 구간별 수익률을 이어 붙인다.
-        pieces.append(r.equity / initial_cash * capital)
-        capital = float(pieces[-1].iloc[-1])
-        exposures.append(r.exposure)
-        window_returns.append(float(r.equity.iloc[-1] / initial_cash - 1.0))
-        halts += r.halt_count
-        warns += r.warn_count
-        trades.extend(r.trades)
-        traded += r.traded_notional
+        best, best_score = 0, float("-inf")
+        if len(grid) > 1:
+            for k, st in enumerate(built):
+                r = run_backtest(panel, st, start=w.train_start, end=w.train_end, prepared=True, **common)
+                s = summarize(r.equity)[score]
+                if s > best_score:
+                    best, best_score = k, s
+        selections.append((w, grid[best], best_score))
+        schedule.append((w.test_start, built[best]))
+    r = run_backtest(
+        panel, ScheduledStrategy(schedule), start=windows[0].test_start, end=windows[-1].test_end,
+        prepared=True, record_weights=record_weights, **common,
+    )
+    window_returns, prev = [], initial_cash
+    for w in windows:
+        cur = float(r.equity.loc[w.test_end])
+        window_returns.append(cur / prev - 1.0)
+        prev = cur
     return WalkForwardResult(
-        equity=pd.concat(pieces),
-        trades=trades,
-        traded_notional=traded,
+        equity=r.equity,
+        trades=r.trades,
+        traded_notional=r.traded_notional,
         selections=selections,
         candidates_tried=len(grid),
-        exposure=pd.concat(exposures),
+        exposure=r.exposure,
         window_returns=window_returns,
-        halt_count=halts,
-        warn_count=warns,
+        halt_count=r.halt_count,
+        warn_count=r.warn_count,
+        weights=r.weights,
     )

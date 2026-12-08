@@ -11,7 +11,7 @@ description: 전략이나 파라미터를 새로 만들거나 바꿔서 성과�
 
 ```bash
 .venv/bin/python -m pytest -q
-.venv/bin/python -m open_invest.backtest.run --data data/daily --baseline-ref main --out reports/out/report.md
+.venv/bin/python -m open_invest.backtest.run --data data/daily --baseline-ref main --robustness --out reports/out/report.md
 ```
 
 `evaluate()`는 마지막 1년을 최종 확인 기간으로 떼어 두고, 나머지에서 워크포워드(조정 3년, 시험 1년)를 돌린다. 리포트의 "전략(표본 외)" 열만 성과로 인정한다.
@@ -24,6 +24,10 @@ description: 전략이나 파라미터를 새로 만들거나 바꿔서 성과�
 2. 표본 외 칼마 지수(연평균 수익률 ÷ 최대 낙폭)가 같은 구간 SPY 단순 보유 이상.
 3. 비용을 2배로 가정해도 표본 외 수익이 양수.
 4. 표본 외 거래 수 100건 이상.
+5. 1~3번을 2009년 이후 구간만 따로 보아도 충족.
+6. 강건성(`--robustness`): 진입 1일 지연에서도 칼마 지수가 SPY 이상, 후보 과반이 고정 운용에서 낙폭 한도 이내, 가장 좋은 해가 전체 수익의 50% 이하, Deflated Sharpe 0.95 이상.
+
+Deflated Sharpe의 시험 수는 `docs/research/trial-ledger.md`에서 자동으로 센다. 기록부에 먼저 적지 않고 돌리면 시험 수가 틀린다.
 
 ## 추가로 확인하고 제안서에 적을 것
 

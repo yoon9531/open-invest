@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass, field
 
 import pandas as pd
@@ -34,6 +35,7 @@ class BacktestResult:
     events: list[tuple[pd.Timestamp, str]] = field(default_factory=list)
     halt_count: int = 0
     warn_count: int = 0
+    weights: pd.DataFrame | None = None  # 종가 기준 종목별 비중(record_weights일 때만)
 
 
 def run_backtest(
@@ -45,11 +47,19 @@ def run_backtest(
     limits: RiskLimits | None = None,
     start=None,
     end=None,
+    prepared: bool = False,
+    fill_delay: int = 0,
+    record_weights: bool = False,
 ) -> BacktestResult:
-    """start~end 구간에서 매매한다. 지표는 start 이전 데이터까지 써서 계산된다."""
+    """start~end 구간에서 매매한다. 지표는 start 이전 데이터까지 써서 계산된다.
+
+    prepared: 전략의 prepare를 이미 같은 panel로 불렀으면 True(반복 실행 시간을 줄인다).
+    fill_delay: 주문 체결을 이 거래일 수만큼 더 늦춘다(강건성 시험용, 0이면 다음 날 시가).
+    """
     costs = costs or CostModel()
     limits = limits or RiskLimits()
-    strategy.prepare(panel)
+    if not prepared:
+        strategy.prepare(panel)
 
     dates = panel.dates
     if start is not None:
@@ -63,7 +73,8 @@ def run_backtest(
     cash = float(initial_cash)
     positions: dict[str, Position] = {}
     guard = RiskGuard(limits, cash)
-    pending: list[Order] = []
+    queue: deque[list[Order]] = deque()
+    weight_rows: dict[pd.Timestamp, dict[str, float]] = {}
     trades: list[Trade] = []
     events: list[tuple[pd.Timestamp, str]] = []
     equity_curve: dict[pd.Timestamp, float] = {}
@@ -91,11 +102,20 @@ def run_backtest(
         fill = costs.fill_price("BUY", ref)
         unit = fill * (1.0 + costs.commission_rate)
         qty = min(order.qty, math.floor(cash / unit)) if unit > 0 else 0
-        if qty <= 0 or order.symbol in positions:
+        if qty <= 0:
             return
         fee = costs.commission(fill * qty)
         cash -= fill * qty + fee
         traded += fill * qty
+        if order.symbol in positions:  # 추가 매수: 평균 단가로 합친다
+            pos = positions[order.symbol]
+            total = pos.qty + qty
+            pos.entry_price = (pos.entry_price * pos.qty + fill * qty) / total
+            pos.entry_commission_per_share = (pos.entry_commission_per_share * pos.qty + fee) / total
+            pos.qty = total
+            if order.stop is not None and order.stop > pos.stop:
+                pos.stop = order.stop
+            return
         positions[order.symbol] = Position(
             qty=qty,
             entry_price=fill,
@@ -108,6 +128,7 @@ def run_backtest(
         o, low = panel.open.loc[date], panel.low.loc[date]
 
         # 1) 전일 결정 체결: 매도 먼저
+        pending = queue.popleft() if len(queue) > fill_delay else []
         for order in sorted(pending, key=lambda x: x.side != "SELL"):
             ref = o.get(order.symbol)
             if pd.isna(ref):
@@ -117,7 +138,6 @@ def run_backtest(
                     sell(order.symbol, order.qty, float(ref), date, order.reason)
             else:
                 buy(order, float(ref), date)
-        pending = []
 
         # 2) 손절
         for sym in list(positions):
@@ -132,6 +152,8 @@ def run_backtest(
         equity = cash + invested
         equity_curve[date] = equity
         exposure_curve[date] = invested / equity if equity > 0 else 0.0
+        if record_weights and equity > 0:
+            weight_rows[date] = {s: p.qty * float(marks[s]) / equity for s, p in positions.items()}
         for ev in guard.update(equity):
             events.append((date, ev))
 
@@ -140,7 +162,8 @@ def run_backtest(
 
         # 4) 다음 날 주문 결정
         if guard.must_liquidate:
-            pending = [Order(s, "SELL", p.qty, "risk_halt") for s, p in positions.items()]
+            queue.clear()
+            queue.append([Order(s, "SELL", p.qty, "risk_halt") for s, p in positions.items()])
             guard.must_liquidate = False
             continue
         decision = strategy.on_close(date, positions, equity, guard)
@@ -157,6 +180,7 @@ def run_backtest(
                 if s not in closing and p.qty // 2 > 0:
                     pending.append(Order(s, "SELL", p.qty // 2, "risk_warn_halve"))
             guard.must_halve = False
+        queue.append(pending)
 
     return BacktestResult(
         equity=pd.Series(equity_curve, name="equity"),
@@ -166,4 +190,5 @@ def run_backtest(
         events=events,
         halt_count=guard.halt_count,
         warn_count=guard.warn_count,
+        weights=pd.DataFrame.from_dict(weight_rows, orient="index").fillna(0.0) if record_weights else None,
     )

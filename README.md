@@ -4,7 +4,7 @@
 
 - 전략: 국면 필터 + 추세·모멘텀 스윙(일봉 판단, 보유 수일~수주)
 - 원칙: 손실 폭 통제가 먼저, 전략 변경은 검증 후 승인을 거쳐서만 반영
-- 현재 단계: 1단계(백테스트). 전략 v1은 실제 일봉 검증에서 통과 기준 미달(샤프 지수가 SPY 단순 보유보다 낮음)
+- 현재 단계: 1단계(백테스트). 전략 v1은 실제 일봉 검증에서 통과 기준 미달. 통과하는 전략을 찾는 중이며 진행 상황은 시험 기록부에 있다
 
 ## 문서
 
@@ -26,7 +26,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 # 실제 일봉 받기(Yahoo Finance, 백테스트용) → data/daily/종목.csv
 .venv/bin/python scripts/download_daily.py --universe universe/us_large.txt
-.venv/bin/python -m open_invest.backtest.run --data data/daily --baseline-ref main
+.venv/bin/python -m open_invest.backtest.run --data data/daily --baseline-ref main --robustness
 ```
 
 `data/` 폴더는 저장소에 올라가지 않는다. 국면 판정에 쓰는 `SPY.csv`는 반드시 있어야 한다.

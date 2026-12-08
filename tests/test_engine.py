@@ -139,3 +139,57 @@ def test_spec_loads_and_report_runs(synth):
     assert spec.build({"top_n": 3}).p.top_n == 3
     text = render(evaluate(synth, spec, holdout_days=100), spec, "합성")
     assert "통과 기준" in text and "SPY 단순 보유" in text and "구간별" in text
+
+
+def test_walk_forward_keeps_risk_state_across_windows():
+    """시험 구간이 바뀌어도 낙폭 기준 고점이 초기화되지 않아야 한다."""
+    import numpy as np
+    from open_invest.backtest.walkforward import make_windows, walk_forward
+    from open_invest.data.bars import panel_from_frames
+    from open_invest.risk.guard import RiskLimits
+    from open_invest.strategy.trend_momentum import BuyAndHold
+
+    n = 400
+    dates = pd.bdate_range("2020-01-01", periods=n)
+    # 매일 0.1%씩 꾸준히 내린다. 한 구간(60일) 안에서는 6% 미만, 이어 보면 15%를 넘는다.
+    px = 100 * np.cumprod(np.full(n, 0.999))
+    f = pd.DataFrame({"open": px, "high": px, "low": px, "close": px, "volume": 1e6}, index=dates)
+    panel = panel_from_frames({"SPY": f})
+    limits = RiskLimits(daily_loss_limit=1.0, dd_warn=0.9, dd_halt=0.15)
+    wf = walk_forward(panel, lambda p: BuyAndHold("SPY"), [{}], warmup=10, train_days=30, test_days=60, limits=limits)
+    assert len(make_windows(panel.dates, 10, 30, 60)) >= 5
+    assert wf.halt_count >= 1
+
+
+def test_add_to_position_and_fill_delay():
+    from open_invest.types import Decision, Order
+
+    class Twice:
+        def prepare(self, panel): pass
+        def on_close(self, date, positions, equity, guard):
+            self.n = getattr(self, "n", 0) + 1
+            return Decision([Order("AAA", "BUY", 10, "t", stop=0.0)] if self.n <= 2 else [])
+
+    px = [100, 100, 110, 110, 110, 110]
+    dates = pd.bdate_range("2021-01-04", periods=len(px))
+    f = pd.DataFrame({"open": px, "high": px, "low": px, "close": px, "volume": 1e6}, index=dates, dtype=float)
+    panel = panel_from_frames({"AAA": f})
+    r = run_backtest(panel, Twice(), costs=FREE, limits=NO_LIMITS, record_weights=True)
+    assert r.weights is not None and r.weights["AAA"].iloc[-1] > 0
+    r2 = run_backtest(panel, Twice(), costs=FREE, limits=NO_LIMITS, fill_delay=1)
+    # 지연이 없으면 100과 110에 10주씩, 1일 지연이면 110에 20주를 산다
+    assert r.equity.iloc[-1] == pytest.approx(10_000 + 10 * 10)
+    assert r2.equity.iloc[-1] == pytest.approx(10_000)
+
+
+def test_deflated_sharpe_penalizes_more_trials():
+    import numpy as np
+    from open_invest.backtest.robustness import deflated_sharpe, year_concentration
+
+    rng = np.random.default_rng(0)
+    r = pd.Series(rng.normal(0.0005, 0.01, 2500))
+    few = deflated_sharpe(r, 2, 0.02)["dsr"]
+    many = deflated_sharpe(r, 500, 0.02)["dsr"]
+    assert 0 <= many < few <= 1
+    eq = pd.Series([100, 110, 121.0], index=pd.to_datetime(["2020-01-02", "2020-12-31", "2021-12-31"]))
+    assert year_concentration(eq)["years"] == 2
