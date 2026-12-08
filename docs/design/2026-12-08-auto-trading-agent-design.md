@@ -3,6 +3,8 @@
 - 작성일: 2026-12-08
 - 상태: 1단계 완료 단계. 자산군 분산 추세 전략(`strategies/trend_basket.yaml`)이 검증과 최종 확인을 통과. 다음은 2단계(가상 계좌)
 
+**그림으로 보기**: [전체 구조](diagrams/system-architecture.html), [전략 개선과 승인 흐름](diagrams/improvement-loop.html). 내려받아 브라우저로 열면 노드를 눌러 설명을 볼 수 있다. 원본은 같은 폴더의 `*.archify.json`이며 [Archify](https://github.com/tt-a1i/archify)로 만들었다.
+
 ## 1. 의도
 
 토스증권 오픈API로 미국 주식을 자동매매하는 에이전트를 만든다. 목표는 한 번의 큰 수익이 아니라 **지속적이고 안정적인 수익**이다. 에이전트는 성과를 보고 전략 개선안을 스스로 만들지만, 반영은 성윤님이 승인한 뒤에만 이루어진다. 필요한 개념은 `docs/concepts/`에 정리해, 성윤님이 개념을 익히면서 봇을 함께 개선해 간다.

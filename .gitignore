@@ -23,3 +23,6 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+
+# 다이어그램 작업 폴더(완성본은 docs/design/diagrams/)
+.archify/

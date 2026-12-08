@@ -9,6 +9,7 @@
 ## 문서
 
 - [설계 문서](docs/design/2026-12-08-auto-trading-agent-design.md)
+- 그림: [전체 구조](docs/design/diagrams/system-architecture.html), [개선과 승인 흐름](docs/design/diagrams/improvement-loop.html) (내려받아 브라우저로 열기)
 - [개념 정리](docs/concepts/README.md)
 - [검증 방식](docs/concepts/03-validation.md#이-프로젝트의-검증-절차)
 - [시험 기록부](docs/research/trial-ledger.md): 지금까지 돌린 검증과 결과
