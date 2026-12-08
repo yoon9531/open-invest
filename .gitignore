@@ -1,0 +1,25 @@
+# 비밀 값
+.env
+.env.*
+!.env.example
+
+# 시세 데이터와 상태 저장소: 토스 API 데이터는 제3자 배포 금지
+data/
+*.parquet
+*.db
+*.sqlite
+*.sqlite3
+
+# 로그와 산출물
+logs/
+reports/out/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
