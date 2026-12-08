@@ -1,0 +1,34 @@
+# 핵심 전략 v1: 국면 필터 + 추세·모멘텀 스윙
+# 파라미터는 출발점이며 아직 실제 시세로 검증하지 않았다.
+name: trend_momentum
+version: 1
+status: draft  # draft → paper(가상 운용 승인) → live(실계좌 승인)
+
+params:
+  regime_symbol: SPY
+  regime_ma: 200
+  trend_ma: 100
+  momentum_lookback: 126
+  top_n: 5
+  exit_rank_mult: 2.0
+  rebalance_every: 5
+  atr_period: 20
+  stop_atr_mult: 3.0
+  min_price: 5.0
+
+risk:
+  risk_per_trade: 0.0075
+  max_weight: 0.20
+  daily_loss_limit: 0.02
+  dd_warn: 0.10
+  dd_halt: 0.15
+
+costs:  # 가정값. 왕복 약 0.3%
+  commission_rate: 0.001
+  half_spread_bps: 2.0
+  slippage_bps: 3.0
+
+# 워크포워드에서 시험할 후보. 후보 수가 늘수록 우연히 좋은 결과가 나올 위험이 커진다.
+grid:
+  momentum_lookback: [63, 126, 189]
+  stop_atr_mult: [2.5, 3.5]

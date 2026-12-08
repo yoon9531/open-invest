@@ -4,13 +4,28 @@
 
 - 전략: 국면 필터 + 추세·모멘텀 스윙(일봉 판단, 보유 수일~수주)
 - 원칙: 손실 폭 통제가 먼저, 전략 변경은 검증 후 승인을 거쳐서만 반영
-- 현재 단계: 0단계(설계) 완료, 1단계(백테스트) 준비 중
+- 현재 단계: 1단계(백테스트) 코드 작성 완료, 실제 시세 검증 전
 
 ## 문서
 
 - [설계 문서](docs/design/2026-12-08-auto-trading-agent-design.md)
 - [개념 정리](docs/concepts/README.md)
 - [개발일지](docs/devlog/)
+
+## 실행
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/python -m pytest -q
+
+# 엔진 점검용 합성 데이터(성과 근거 아님)
+.venv/bin/python -m open_invest.backtest.run --synthetic
+
+# 실제 일봉: data/daily/SPY.csv, data/daily/AAPL.csv ... (열: date,open,high,low,close,volume)
+.venv/bin/python -m open_invest.backtest.run --data data/daily --strategy strategies/v1.yaml
+```
+
+`data/` 폴더는 저장소에 올라가지 않는다. 국면 판정에 쓰는 `SPY.csv`는 반드시 있어야 한다.
 
 ## 주의
 

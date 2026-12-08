@@ -1,0 +1,47 @@
+"""전략 버전 파일(YAML) 읽기."""
+
+from __future__ import annotations
+
+import itertools
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from open_invest.backtest.costs import CostModel
+from open_invest.risk.guard import RiskLimits
+from open_invest.strategy.trend_momentum import TrendMomentum, TrendMomentumParams
+
+STRATEGIES = {"trend_momentum": (TrendMomentum, TrendMomentumParams)}
+
+
+@dataclass(frozen=True)
+class StrategySpec:
+    name: str
+    version: int
+    status: str
+    params: dict
+    limits: RiskLimits
+    costs: CostModel
+    grid: list[dict]
+
+    def build(self, overrides: dict | None = None):
+        cls, params_cls = STRATEGIES[self.name]
+        return cls(params_cls(**{**self.params, **(overrides or {})}))
+
+
+def load_spec(path: str | Path) -> StrategySpec:
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    if raw["name"] not in STRATEGIES:
+        raise ValueError(f"알 수 없는 전략: {raw['name']}")
+    grid_axes = raw.get("grid") or {}
+    grid = [dict(zip(grid_axes, combo)) for combo in itertools.product(*grid_axes.values())] if grid_axes else [{}]
+    return StrategySpec(
+        name=raw["name"],
+        version=int(raw["version"]),
+        status=raw.get("status", "draft"),
+        params=raw.get("params") or {},
+        limits=RiskLimits(**(raw.get("risk") or {})),
+        costs=CostModel(**(raw.get("costs") or {})),
+        grid=grid,
+    )

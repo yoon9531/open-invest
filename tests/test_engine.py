@@ -1,0 +1,141 @@
+import pandas as pd
+import pytest
+
+from open_invest.backtest.costs import CostModel
+from open_invest.backtest.engine import NO_LIMITS, run_backtest
+from open_invest.backtest.metrics import summarize
+from open_invest.backtest.walkforward import make_windows, walk_forward
+from open_invest.data.bars import panel_from_frames
+from open_invest.risk.guard import RiskLimits
+from open_invest.strategy.trend_momentum import BuyAndHold, TrendMomentum, TrendMomentumParams
+from open_invest.types import Decision, Order
+from tests.conftest import frame
+
+FREE = CostModel(0.0, 0.0, 0.0)
+
+
+class Scripted:
+    """정해진 날짜에 정해진 주문을 내는 시험용 전략."""
+
+    def __init__(self, script):
+        self.script = script
+
+    def prepare(self, panel):
+        self.dates = list(panel.dates)
+
+    def on_close(self, date, positions, equity, guard):
+        return self.script.get(self.dates.index(date), Decision())
+
+
+def test_order_fills_at_next_open_not_same_close():
+    p = panel_from_frames({"A": frame([10, 11, 12, 13], [10, 11, 12, 13], [10, 11, 12, 13], [10, 11, 12, 13])})
+    strat = Scripted({0: Decision([Order("A", "BUY", 10, "t", stop=1.0)]), 2: Decision([Order("A", "SELL", 10, "t")])})
+    r = run_backtest(p, strat, initial_cash=1000, costs=FREE, limits=NO_LIMITS)
+    t = r.trades[0]
+    assert (t.entry_price, t.exit_price) == (11.0, 13.0)  # 0일 결정 → 1일 시가, 2일 결정 → 3일 시가
+    assert r.equity.iloc[0] == 1000 and r.equity.iloc[-1] == 1020
+
+
+def test_costs_reduce_pnl_exactly():
+    p = panel_from_frames({"A": frame([100, 100, 100, 100], [100] * 4, [100] * 4, [100] * 4)})
+    strat = Scripted({0: Decision([Order("A", "BUY", 10, "t", stop=1.0)]), 2: Decision([Order("A", "SELL", 10, "t")])})
+    r = run_backtest(p, strat, initial_cash=10_000, costs=CostModel(), limits=NO_LIMITS)
+    # 매수 100.05×10 + 수수료 1.0005, 매도 99.95×10 − 수수료 0.9995
+    assert r.equity.iloc[-1] == pytest.approx(10_000 - 1.0 - 1.0005 - 0.9995)
+    assert r.trades[0].pnl == pytest.approx(-3.0)
+
+
+def test_stop_fills_at_stop_or_gap_open():
+    #         0    1    2    3
+    opens = [100, 100, 100, 90]
+    lows = [100, 100, 96, 88]
+    p = panel_from_frames({"A": frame(opens, [100, 100, 100, 90], lows, [100, 100, 97, 89])})
+    buy = {0: Decision([Order("A", "BUY", 10, "t", stop=95.0)])}
+    r = run_backtest(p, Scripted(buy), initial_cash=10_000, costs=FREE, limits=NO_LIMITS)
+    assert r.trades[0].reason == "stop" and r.trades[0].exit_price == 90.0  # 갭 하락: 시가 체결
+
+    p2 = panel_from_frames({"A": frame([100, 100, 100, 99], [100] * 4, [100, 100, 94, 99], [100, 100, 96, 99])})
+    r2 = run_backtest(p2, Scripted(buy), initial_cash=10_000, costs=FREE, limits=NO_LIMITS)
+    assert r2.trades[0].exit_price == 95.0  # 장중 도달: 손절가 체결
+
+
+def test_stops_only_move_up_and_buy_capped_by_cash():
+    p = panel_from_frames({"A": frame([100] * 5, [100] * 5, [100, 100, 100, 97, 100], [100] * 5)})
+    script = {
+        0: Decision([Order("A", "BUY", 1000, "t", stop=90.0)]),
+        1: Decision(stops={"A": 98.0}),
+        2: Decision(stops={"A": 80.0}),  # 내리는 요청은 무시되어야 한다
+    }
+    r = run_backtest(p, Scripted(script), initial_cash=5_000, costs=FREE, limits=NO_LIMITS)
+    assert r.trades[0].qty == 50  # 현금 5,000으로 살 수 있는 만큼만
+    assert r.trades[0].reason == "stop" and r.trades[0].exit_price == 98.0
+
+
+def test_cash_never_negative_and_accounting(synth):
+    r = run_backtest(synth, TrendMomentum(), initial_cash=10_000)
+    assert (r.equity > 0).all()
+    assert (r.exposure <= 1.0 + 1e-9).all() and (r.exposure >= -1e-9).all()
+    assert len(r.trades) > 20
+    assert summarize(r.equity, r.trades, r.traded_notional, r.exposure)["trades"] == len(r.trades)
+
+
+def test_no_lookahead_prefix_invariance(synth):
+    """뒤쪽 데이터를 잘라내도 앞쪽 결과가 같아야 한다."""
+    cut = synth.dates[1100]
+    full = run_backtest(synth, TrendMomentum(), end=cut)
+    part = run_backtest(synth.truncate(cut), TrendMomentum())
+    pd.testing.assert_series_equal(full.equity, part.equity)
+    assert [(t.symbol, t.entry_date, t.exit_date, t.qty) for t in full.trades] == [
+        (t.symbol, t.entry_date, t.exit_date, t.qty) for t in part.trades
+    ]
+
+
+def test_drawdown_guard_limits_losses():
+    """계속 떨어지는 시장에서 단순 보유는 크게 잃지만, 한도는 정지로 손실을 끊는다."""
+    n = 300
+    prices = [100 * (0.997**i) for i in range(n)]  # 약 -59%
+    p = panel_from_frames({"SPY": frame(prices, prices, prices, prices)})
+    held = run_backtest(p, BuyAndHold("SPY"), costs=FREE, limits=NO_LIMITS)
+    guarded = run_backtest(p, BuyAndHold("SPY"), costs=FREE, limits=RiskLimits(halt_days=10_000))
+    assert summarize(held.equity)["max_drawdown"] > 0.5
+    assert guarded.halt_count == 1 and guarded.warn_count == 1
+    assert any(t.reason == "risk_warn_halve" for t in guarded.trades)
+    assert any(t.reason == "risk_halt" for t in guarded.trades)
+    assert summarize(guarded.equity)["max_drawdown"] < 0.16
+    assert guarded.exposure.iloc[-1] == 0.0
+
+
+def test_regime_filter_blocks_entries_in_downtrend():
+    n = 400
+    down = [100 * (0.999**i) for i in range(n)]
+    up = [50 * (1.002**i) for i in range(n)]
+    p = panel_from_frames({"SPY": frame(down, down, down, down), "A": frame(up, [x * 1.01 for x in up], [x * 0.99 for x in up], up)})
+    r = run_backtest(p, TrendMomentum(TrendMomentumParams(top_n=1)))
+    assert r.trades == [] and (r.exposure == 0).all()
+
+
+def test_walk_forward_windows_and_run(synth):
+    ws = make_windows(synth.dates, warmup=252, train_days=504, test_days=252)
+    assert len(ws) == 3
+    for a, b in zip(ws, ws[1:]):
+        assert a.train_end < a.test_start <= a.test_end < b.test_start  # 시험 구간은 겹치지 않는다
+        assert b.train_start > a.train_start
+    grid = [{"momentum_lookback": 63}, {"momentum_lookback": 126}]
+    wf = walk_forward(
+        synth, lambda kw: TrendMomentum(TrendMomentumParams(**kw)), grid,
+        warmup=252, train_days=504, test_days=252,
+    )
+    assert wf.candidates_tried == 2 and len(wf.selections) == 3
+    assert wf.equity.index.is_monotonic_increasing and wf.equity.index.is_unique
+    assert wf.equity.index[0] == ws[0].test_start and wf.equity.index[-1] == ws[-1].test_end
+
+
+def test_spec_loads_and_report_runs(synth):
+    from open_invest.backtest.run import evaluate, render
+    from open_invest.strategy.registry import load_spec
+
+    spec = load_spec("strategies/v1.yaml")
+    assert len(spec.grid) == 6 and spec.limits.dd_halt == 0.15 and spec.costs.round_trip == pytest.approx(0.003)
+    assert spec.build({"top_n": 3}).p.top_n == 3
+    text = render(evaluate(synth, spec, holdout_days=100), spec, "합성")
+    assert "통과 기준" in text and "SPY 단순 보유" in text

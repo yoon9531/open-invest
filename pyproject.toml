@@ -1,0 +1,19 @@
+[project]
+name = "open-invest"
+version = "0.1.0"
+description = "토스증권 오픈API 기반 미국 주식 자동매매 에이전트"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2.0", "pandas>=2.2", "pyyaml>=6.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["open_invest*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
