@@ -1,0 +1,37 @@
+# 기각(시험 기록부 12번, G2): 자산을 12개로 넓히고, 추세가 켜진 자산에 같은 비중으로
+# 나눠 준다. 자산 하나는 20%, 주식군 합계는 50%를 넘지 않는다.
+# 낙폭 한도 초과(18.0%), 2009년 이후 칼마 미달. 기록으로 남긴다.
+name: trend_basket
+version: 1
+status: draft
+
+params:
+  symbols: [SPY, QQQ, IWM, EFA, EEM, VNQ, IEF, TLT, LQD, TIP, GLD, DBC]
+  ma: 200
+  buffer: 0.0
+  rebalance_every: 21
+  max_weight: 0.98
+  band: 0.03
+  stop_pct: 0.15
+  redistribute: true
+  slot_cap: 0.20
+  equity_symbols: [SPY, QQQ, IWM, EFA, EEM, VNQ]
+  equity_cap: 0.50
+
+risk:
+  # 자산 하나가 손절되면 계좌의 최대 약 3.0%를 잃는다(20% × 15%).
+  risk_per_trade: 0.0075
+  max_weight: 0.20
+  daily_loss_limit: 0.02
+  dd_warn: 0.10
+  dd_halt: 0.15
+
+costs:
+  commission_rate: 0.001
+  half_spread_bps: 2.0
+  slippage_bps: 3.0
+
+grid:
+  ma: [150, 200, 250]
+  rebalance_every: [5, 21]
+  buffer: [0.0, 0.02]

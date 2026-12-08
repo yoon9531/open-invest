@@ -287,3 +287,78 @@ def test_trend_basket_stop_and_weights():
     assert "C" not in w or w["C"].max() == 0.0  # 이동평균 아래인 자산은 사지 않는다
     assert any(t.symbol == "B" and t.reason == "stop" for t in r.trades)  # 급락한 자산은 손절로 나간다
     assert w["B"].iloc[-1] == 0.0
+
+
+def _basket_panel(n=320):
+    import numpy as np
+
+    dates = pd.bdate_range("2020-01-01", periods=n)
+    rng = np.random.default_rng(7)
+
+    def mk(drift, vol):
+        px = 100 * np.exp(np.cumsum(drift + vol * rng.standard_normal(n)))
+        return pd.DataFrame({"open": px, "high": px, "low": px, "close": px, "volume": 1e6}, index=dates)
+
+    frames = {"A": mk(0.002, 0.004), "B": mk(0.002, 0.012), "C": mk(0.001, 0.008), "D": mk(-0.002, 0.006)}
+    return panel_from_frames(frames)
+
+
+def test_capped_weights_respects_cap_and_total():
+    from open_invest.strategy.allocation import capped_weights
+
+    w = capped_weights({"a": 1, "b": 1, "c": 1}, 0.98, 0.20)
+    assert all(v == pytest.approx(0.20) for v in w.values())  # 3개면 한도에 걸려 60%만 쓴다
+    w = capped_weights({s: 1 for s in "abcdef"}, 0.98, 0.20)
+    assert sum(w.values()) == pytest.approx(0.98) and max(w.values()) <= 0.20
+    w = capped_weights({"a": 10, "b": 1, "c": 1, "d": 1, "e": 1, "f": 1}, 0.98, 0.20)
+    assert w["a"] == pytest.approx(0.20) and sum(w.values()) == pytest.approx(0.98)  # 넘친 몫은 나머지에 나눈다
+    assert capped_weights({}, 0.98, 0.20) == {}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"redistribute": True}, {"redistribute": True, "top_n": 2}, {"redistribute": True, "weighting": "inv_vol"}],
+)
+def test_trend_basket_v2_options_bounded_and_no_lookahead(extra):
+    from open_invest.strategy.allocation import TrendBasket, TrendBasketParams
+
+    panel = _basket_panel()
+    p = TrendBasketParams(symbols=("A", "B", "C", "D"), ma=50, rebalance_every=5, mom_lookbacks=(21, 63), vol_lookback=20, **extra)
+    st = TrendBasket(p)
+    st.prepare(panel)
+    cut = panel.dates[250]
+    tg = st.targets(cut)
+    assert tg and "D" not in tg  # 하락 추세 자산은 제외
+    assert sum(tg.values()) <= 0.98 + 1e-9 and max(tg.values()) <= 0.20 + 1e-9
+    if extra.get("top_n"):
+        assert len(tg) <= 2
+    if extra.get("weighting") == "inv_vol":
+        assert tg["A"] >= tg["B"]  # 변동성이 낮은 자산이 더 큰 몫
+    # 미래 참조 방지: 그날까지만 잘라 준비해도 같은 목표가 나와야 한다
+    st2 = TrendBasket(p)
+    st2.prepare(panel.truncate(cut))
+    assert st2.targets(cut) == pytest.approx(tg)
+
+
+def test_trend_basket_defaults_unchanged():
+    from open_invest.strategy.allocation import TrendBasket, TrendBasketParams
+
+    panel = _basket_panel()
+    st = TrendBasket(TrendBasketParams(symbols=("A", "B", "C", "D"), ma=50))
+    st.prepare(panel)
+    tg = st.targets(panel.dates[250])
+    assert all(v == pytest.approx(0.98 / 4) for v in tg.values())  # v1: 자산 수로 나눈 고정 몫
+
+
+def test_trend_basket_equity_cap():
+    from open_invest.strategy.allocation import TrendBasket, TrendBasketParams
+
+    panel = _basket_panel()
+    p = TrendBasketParams(
+        symbols=("A", "B", "C", "D"), ma=50, redistribute=True, equity_symbols=("A", "B"), equity_cap=0.30
+    )
+    st = TrendBasket(p)
+    st.prepare(panel)
+    tg = st.targets(panel.dates[250])
+    assert tg["A"] + tg["B"] == pytest.approx(0.30)  # 주식군 합계는 한도까지만
+    assert tg["C"] == pytest.approx(0.20) and sum(tg.values()) <= 0.98  # 나머지는 자산당 한도까지

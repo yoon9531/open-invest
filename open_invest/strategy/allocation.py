@@ -261,12 +261,40 @@ class TrendBasketParams:
     band: float = 0.03
     stop_pct: float = 0.0  # 진입가 대비 고정 손절 폭. 0이면 손절가 없음
     park_symbol: str | None = None  # 비워 둔 몫을 둘 단기 국채 ETF. None이면 현금
+    # 아래는 v2 후보용 선택 항목. 기본값이면 v1과 똑같이 움직인다.
+    redistribute: bool = False  # 꺼진 자산의 몫을 켜진 자산에 나눠 준다(자산당 slot_cap까지)
+    slot_cap: float = 0.20  # 재배분할 때 자산 하나의 비중 상한
+    top_n: int = 0  # 0보다 크면 켜진 자산 중 수익률 상위 top_n개만 보유
+    mom_lookbacks: tuple[int, ...] = (21, 63, 126, 252)  # 순위에 쓰는 수익률 기간들의 평균
+    weighting: str = "equal"  # "equal" 또는 "inv_vol"(변동성의 역수에 비례)
+    vol_lookback: int = 60
+    equity_symbols: tuple[str, ...] = ()  # 주식군으로 묶을 자산
+    equity_cap: float = 0.0  # 주식군 합계 상한. 0이면 묶지 않는다
+
+
+def capped_weights(raw: Mapping[str, float], total: float, cap: float) -> dict[str, float]:
+    """raw에 비례해 total을 나누되 하나가 cap을 넘지 않게 한다. 넘친 몫은 나머지에 다시 나눈다."""
+    out: dict[str, float] = {}
+    free = {k: v for k, v in raw.items() if v > 0}
+    left = total
+    while free:
+        tot = sum(free.values())
+        over = [k for k, v in free.items() if left * v / tot > cap + 1e-12]
+        if not over:
+            out.update({k: left * v / tot for k, v in free.items()})
+            break
+        for k in over:
+            out[k] = cap
+            left -= cap
+            del free[k]
+    return out
 
 
 class TrendBasket:
     """여러 자산군에 같은 비중을 배정하고, 각 자산이 자기 이동평균 위에 있을 때만 보유한다.
 
     이동평균 아래인 자산의 몫과 아직 상장되지 않은 자산의 몫은 현금으로 둔다.
+    redistribute, top_n, weighting을 켜면 그 몫을 켜진 자산에 나눠 준다(자산당 slot_cap까지).
     """
 
     def __init__(self, params: TrendBasketParams | None = None):
@@ -287,16 +315,38 @@ class TrendBasket:
         self._on = pd.DataFrame(on, index=c.index, columns=self._syms)
         self._listed = panel.close.notna().cummax()
         self._idx = {d: i for i, d in enumerate(panel.dates)}
+        if p.weighting not in ("equal", "inv_vol"):
+            raise ValueError(f"알 수 없는 weighting: {p.weighting}")
+        self._mom = sum(c / c.shift(n) - 1.0 for n in p.mom_lookbacks) / len(p.mom_lookbacks)
+        self._vol = c.pct_change().rolling(p.vol_lookback, min_periods=p.vol_lookback).std() * math.sqrt(252)
 
     def targets(self, date: pd.Timestamp) -> dict[str, float]:
-        slot = self.p.max_weight / len(self.p.symbols)
+        p = self.p
         row = self._on.loc[date]
-        tg = {s: slot for s in self._syms if bool(row[s])}
-        park = self.p.park_symbol
+        on = [s for s in self._syms if bool(row[s])]
+        if p.top_n > 0:
+            mom = self._mom.loc[date].reindex(on).dropna().sort_values(ascending=False, kind="stable")
+            on = list(mom.index[: p.top_n])
+        if p.weighting == "inv_vol":
+            vol = self._vol.loc[date].reindex(on).dropna()
+            raw = {s: 1.0 / float(v) for s, v in vol.items() if v > 0}
+        else:
+            raw = {s: 1.0 for s in on}
+        if p.redistribute or p.top_n > 0 or p.weighting != "equal":
+            tg = capped_weights(raw, p.max_weight, p.slot_cap)
+            eq = {s: v for s, v in raw.items() if s in p.equity_symbols}
+            if p.equity_cap > 0 and sum(tg.get(s, 0.0) for s in eq) > p.equity_cap + 1e-12:
+                rest = {s: v for s, v in raw.items() if s not in eq}
+                tg = capped_weights(eq, p.equity_cap, p.slot_cap)
+                tg.update(capped_weights(rest, p.max_weight - p.equity_cap, p.slot_cap))
+        else:
+            slot = p.max_weight / len(p.symbols)
+            tg = {s: slot for s in on}
+        park = p.park_symbol
         if park and park in self._listed.columns and bool(self._listed.at[date, park]):
-            idle = self.p.max_weight - sum(tg.values())
+            idle = p.max_weight - sum(tg.values())
             if idle > 1e-9:
-                tg[park] = idle
+                tg[park] = tg.get(park, 0.0) + idle
         return tg
 
     def on_close(self, date, positions, equity, guard) -> Decision:
