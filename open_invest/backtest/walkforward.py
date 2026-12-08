@@ -42,15 +42,21 @@ class WalkForwardResult:
 
 
 def make_windows(
-    dates: pd.DatetimeIndex, warmup: int, train_days: int, test_days: int
+    dates: pd.DatetimeIndex, warmup: int, train_days: int, test_days: int, tail: bool = False
 ) -> list[Window]:
-    """warmup일 이후부터 조정·시험 구간을 test_days씩 밀어 가며 만든다."""
+    """warmup일 이후부터 조정·시험 구간을 test_days씩 밀어 가며 만든다.
+
+    tail이 True면 마지막에 남는 1년 미만의 기간도 시험 구간으로 붙인다(최종 확인용).
+    """
     out, i = [], warmup
     while i + train_days + test_days <= len(dates):
         tr0, tr1 = i, i + train_days - 1
         te0, te1 = tr1 + 1, tr1 + test_days
         out.append(Window(dates[tr0], dates[tr1], dates[te0], dates[te1]))
         i += test_days
+    if tail and i + train_days < len(dates):
+        tr0, tr1 = i, i + train_days - 1
+        out.append(Window(dates[tr0], dates[tr1], dates[tr1 + 1], dates[-1]))
     return out
 
 
@@ -91,12 +97,13 @@ def walk_forward(
     limits: RiskLimits | None = None,
     fill_delay: int = 0,
     record_weights: bool = False,
+    tail: bool = False,
 ) -> WalkForwardResult:
     """구간마다 조정 구간 점수가 가장 좋은 후보를 고르고, 시험 구간들을 하나의 계좌로 이어서 운용한다.
 
     시험 구간이 바뀌어도 계좌와 위험 한도 상태(낙폭 기준 고점 등)는 초기화되지 않는다.
     """
-    windows = make_windows(panel.dates, warmup, train_days, test_days)
+    windows = make_windows(panel.dates, warmup, train_days, test_days, tail)
     if not windows:
         raise ValueError("데이터가 워크포워드 구간 하나를 만들기에도 부족합니다.")
     common = dict(initial_cash=initial_cash, costs=costs, limits=limits, fill_delay=fill_delay)

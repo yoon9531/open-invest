@@ -1,8 +1,8 @@
 # 지수 보유 + 국면에 따른 이동
-# 이 파일을 바꾸는 일은 PR 승인을 거친다. 바꿀 때마다 version을 올린다.
+# 기각됨: 검증 미달. 시험 기록부(docs/research/trial-ledger.md) 3번(H1) 참고. 재현용으로만 둔다.
 name: index_regime
 version: 1
-status: draft
+status: rejected
 
 params:
   risk_symbol: SPY

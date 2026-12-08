@@ -21,3 +21,11 @@ def atr(high: pd.DataFrame, low: pd.DataFrame, close: pd.DataFrame, n: int) -> p
     prev = close.shift(1)
     tr = np.maximum(high - low, np.maximum((high - prev).abs(), (low - prev).abs()))
     return tr.rolling(n, min_periods=n).mean()
+
+
+def rsi(close: pd.DataFrame, n: int) -> pd.DataFrame:
+    """와일더 방식 RSI(0~100). 최근 n일의 상승폭과 하락폭 비율."""
+    d = close.diff()
+    up = d.clip(lower=0).ewm(alpha=1 / n, adjust=False, min_periods=n).mean()
+    dn = (-d.clip(upper=0)).ewm(alpha=1 / n, adjust=False, min_periods=n).mean()
+    return 100 - 100 / (1 + up / dn.replace(0, np.nan))

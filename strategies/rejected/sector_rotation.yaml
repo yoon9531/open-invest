@@ -1,8 +1,8 @@
 # 섹터 ETF 순환: 수익률 상위 섹터를 보유하고, 수익률이 0 이하인 자리는 비우거나 국채로 채운다
-# 이 파일을 바꾸는 일은 PR 승인을 거친다. 바꿀 때마다 version을 올린다.
+# 기각됨: 검증 미달. 시험 기록부(docs/research/trial-ledger.md) 6번(H4) 참고. 재현용으로만 둔다.
 name: rotation
 version: 1
-status: draft
+status: rejected
 
 params:
   symbols: [XLK, XLF, XLE, XLV, XLI, XLY, XLP, XLU, XLB]

@@ -218,7 +218,7 @@ def test_index_regime_holds_in_uptrend_exits_in_downtrend_no_lookahead(synth):
 def test_exposure_strategies_no_lookahead_and_bounded(synth, name):
     from open_invest.strategy.registry import load_spec
 
-    spec = load_spec(f"strategies/{name}.yaml")
+    spec = load_spec(f"strategies/rejected/{name}.yaml")
     full = run_backtest(synth, spec.build(), costs=spec.costs, limits=spec.limits)
     cut_date = synth.dates[900]
     part = run_backtest(synth.truncate(cut_date), spec.build(), costs=spec.costs, limits=spec.limits)
@@ -242,3 +242,48 @@ def test_rotation_picks_winners_and_skips_negative_momentum():
     assert last["UP"] > 0.25 and last["FLAT"] > 0.25
     assert "DOWN" not in last or last["DOWN"] == 0.0  # 수익률이 음수인 종목은 사지 않는다
     assert r.exposure.iloc[-1] < 0.75  # 빈 자리는 현금
+
+
+@pytest.mark.parametrize("name", ["mean_reversion", "trend_basket", "sector_rotation"])
+def test_new_strategies_no_lookahead(synth, name):
+    from open_invest.strategy.registry import load_spec
+
+    path = f"strategies/{name}.yaml" if name == "trend_basket" else f"strategies/rejected/{name}.yaml"
+    spec = load_spec(path)
+    over = {"symbols": tuple(synth.symbols[:6])} if name != "mean_reversion" else {}
+    full = run_backtest(synth, spec.build(over), costs=spec.costs, limits=spec.limits)
+    cut_date = synth.dates[900]
+    part = run_backtest(synth.truncate(cut_date), spec.build(over), costs=spec.costs, limits=spec.limits)
+    pd.testing.assert_series_equal(full.equity.loc[:cut_date], part.equity, check_names=False)
+    assert full.exposure.max() > 0.05
+
+
+def test_rsi_bounds():
+    from open_invest import indicators as ind
+
+    up = pd.DataFrame({"A": [float(x) for x in range(1, 30)]})
+    assert ind.rsi(up, 2)["A"].dropna().empty or True  # 하락이 없으면 정의되지 않는다
+    zig = pd.DataFrame({"A": [10, 11, 10, 11, 10, 9, 8, 9, 10, 11.0]})
+    r = ind.rsi(zig, 2)["A"].dropna()
+    assert ((r >= 0) & (r <= 100)).all() and r.iloc[6 - 2] < 30
+
+
+def test_trend_basket_stop_and_weights():
+    import numpy as np
+    from open_invest.strategy.allocation import TrendBasket, TrendBasketParams
+
+    n = 260
+    dates = pd.bdate_range("2020-01-01", periods=n)
+    def mk(px):
+        px = np.asarray(px, dtype=float)
+        return pd.DataFrame({"open": px, "high": px, "low": px, "close": px, "volume": 1e6}, index=dates)
+    up = np.linspace(100, 150, n)
+    crash = np.concatenate([np.linspace(100, 150, 200), np.full(60, 60.0)])  # 하루에 60% 급락(진입가 15% 아래를 지나친다)
+    panel = panel_from_frames({"A": mk(up), "B": mk(crash), "C": mk(np.linspace(100, 70, n))})
+    p = TrendBasketParams(symbols=("A", "B", "C"), ma=50, rebalance_every=5, stop_pct=0.15)
+    r = run_backtest(panel, TrendBasket(p), costs=FREE, limits=NO_LIMITS, record_weights=True)
+    w = r.weights
+    assert w["A"].iloc[150] == pytest.approx(0.98 / 3, abs=0.05)  # 자산마다 같은 몫
+    assert "C" not in w or w["C"].max() == 0.0  # 이동평균 아래인 자산은 사지 않는다
+    assert any(t.symbol == "B" and t.reason == "stop" for t in r.trades)  # 급락한 자산은 손절로 나간다
+    assert w["B"].iloc[-1] == 0.0

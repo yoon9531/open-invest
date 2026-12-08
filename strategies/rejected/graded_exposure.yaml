@@ -1,15 +1,16 @@
-# 변동성 목표: 지수 비중 = 목표 변동성 ÷ 최근 실현 변동성
-# 이 파일을 바꾸는 일은 PR 승인을 거친다. 바꿀 때마다 version을 올린다.
-name: vol_target
+# 추세·변동성·시장 폭 점수로 지수 비중을 단계적으로 조절
+# 기각됨: 검증 미달. 시험 기록부(docs/research/trial-ledger.md) 4번(H2) 참고. 재현용으로만 둔다.
+name: graded_exposure
 version: 1
-status: draft
+status: rejected
 
 params:
   risk_symbol: SPY
-  target_vol: 0.10
-  vol_lookback: 20
-  trend_filter: false
   regime_ma: 200
+  vol_lookback: 20
+  vol_threshold: 0.20
+  breadth_ma: 200
+  floor: 0.0
   max_weight: 0.98
   band: 0.05
 
@@ -27,6 +28,6 @@ costs:
   slippage_bps: 3.0
 
 grid:
-  target_vol: [0.08, 0.10, 0.12]
-  vol_lookback: [20, 60]
-  trend_filter: [false, true]
+  regime_ma: [150, 200, 250]
+  vol_threshold: [0.15, 0.20]
+  floor: [0.0, 0.35]

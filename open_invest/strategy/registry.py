@@ -11,8 +11,10 @@ import yaml
 from open_invest.backtest.costs import CostModel
 from open_invest.risk.guard import RiskLimits
 from open_invest.strategy.allocation import (
-    GradedExposure, GradedExposureParams, IndexRegime, IndexRegimeParams, Rotation, RotationParams, VolTarget, VolTargetParams,
+    GradedExposure, GradedExposureParams, IndexRegime, IndexRegimeParams, Rotation, RotationParams,
+    TrendBasket, TrendBasketParams, VolTarget, VolTargetParams,
 )
+from open_invest.strategy.mean_reversion import MeanReversion, MeanReversionParams
 from open_invest.strategy.trend_momentum import TrendMomentum, TrendMomentumParams
 
 STRATEGIES = {
@@ -21,6 +23,8 @@ STRATEGIES = {
     "graded_exposure": (GradedExposure, GradedExposureParams),
     "vol_target": (VolTarget, VolTargetParams),
     "rotation": (Rotation, RotationParams),
+    "trend_basket": (TrendBasket, TrendBasketParams),
+    "mean_reversion": (MeanReversion, MeanReversionParams),
 }
 
 

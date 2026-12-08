@@ -26,12 +26,14 @@ def rebalance_orders(
     guard: RiskGuard,
     band: float,
     reason: str,
+    stop_pct: float = 0.0,
 ) -> list[Order]:
     """목표 비중과 현재 비중의 차이를 주문으로 바꾼다.
 
     - 차이가 band보다 작으면 건드리지 않는다(잦은 매매 방지). 목표가 0이면 전량 판다.
     - 낙폭 경고 상태에서는 목표 비중에 guard.scale(0.5)을 곱한다.
     - 매수는 guard.entries_allowed일 때만 낸다.
+    - stop_pct가 있으면 매수 주문에 기준가 × (1 − stop_pct)의 손절가를 붙인다.
     """
     orders: list[Order] = []
     for sym in sorted(set(targets) | set(positions)):
@@ -54,7 +56,7 @@ def rebalance_orders(
         if diff < 0:
             orders.append(Order(sym, "SELL", min(qty, pos.qty), reason))
         elif guard.entries_allowed:
-            orders.append(Order(sym, "BUY", qty, reason, stop=0.0))
+            orders.append(Order(sym, "BUY", qty, reason, stop=price * (1 - stop_pct) if stop_pct > 0 else 0.0))
     return orders
 
 
@@ -247,3 +249,62 @@ class Rotation:
         tg = self.targets(date)
         px = {s: float(prices[s]) for s in set(tg) | set(positions) if pd.notna(prices.get(s))}
         return Decision(rebalance_orders(tg, positions, px, equity, guard, self.p.band, "rotation"))
+
+
+@dataclass(frozen=True)
+class TrendBasketParams:
+    symbols: tuple[str, ...] = ("SPY", "QQQ", "IWM", "IEF", "TLT", "GLD")
+    ma: int = 200
+    buffer: float = 0.0
+    rebalance_every: int = 21
+    max_weight: float = 0.98  # 전체 합계 상한. 자산마다 max_weight ÷ 자산 수
+    band: float = 0.03
+    stop_pct: float = 0.0  # 진입가 대비 고정 손절 폭. 0이면 손절가 없음
+    park_symbol: str | None = None  # 비워 둔 몫을 둘 단기 국채 ETF. None이면 현금
+
+
+class TrendBasket:
+    """여러 자산군에 같은 비중을 배정하고, 각 자산이 자기 이동평균 위에 있을 때만 보유한다.
+
+    이동평균 아래인 자산의 몫과 아직 상장되지 않은 자산의 몫은 현금으로 둔다.
+    """
+
+    def __init__(self, params: TrendBasketParams | None = None):
+        self.p = params or TrendBasketParams()
+
+    def prepare(self, panel: Panel) -> None:
+        p = self.p
+        self._syms = [s for s in p.symbols if s in panel.close.columns]
+        self._close = panel.close.ffill()
+        c = self._close[self._syms]
+        ma = c.rolling(p.ma, min_periods=p.ma).mean()
+        up, down = (c > ma * (1 + p.buffer)).to_numpy(), (c < ma * (1 - p.buffer)).to_numpy()
+        on = np.zeros(up.shape, dtype=bool)
+        state = np.zeros(up.shape[1], dtype=bool)
+        for i in range(len(up)):
+            state = np.where(up[i], True, np.where(down[i], False, state))
+            on[i] = state
+        self._on = pd.DataFrame(on, index=c.index, columns=self._syms)
+        self._listed = panel.close.notna().cummax()
+        self._idx = {d: i for i, d in enumerate(panel.dates)}
+
+    def targets(self, date: pd.Timestamp) -> dict[str, float]:
+        slot = self.p.max_weight / len(self.p.symbols)
+        row = self._on.loc[date]
+        tg = {s: slot for s in self._syms if bool(row[s])}
+        park = self.p.park_symbol
+        if park and park in self._listed.columns and bool(self._listed.at[date, park]):
+            idle = self.p.max_weight - sum(tg.values())
+            if idle > 1e-9:
+                tg[park] = idle
+        return tg
+
+    def on_close(self, date, positions, equity, guard) -> Decision:
+        if self._idx[date] % self.p.rebalance_every != 0:
+            return Decision()
+        prices = self._close.loc[date]
+        tg = self.targets(date)
+        px = {s: float(prices[s]) for s in set(tg) | set(positions) if pd.notna(prices.get(s))}
+        return Decision(
+            rebalance_orders(tg, positions, px, equity, guard, self.p.band, "trend_basket", self.p.stop_pct)
+        )
