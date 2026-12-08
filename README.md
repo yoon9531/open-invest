@@ -10,7 +10,6 @@
 
 - [설계 문서](docs/design/2026-12-08-auto-trading-agent-design.md)
 - [개념 정리](docs/concepts/README.md)
-- [개발일지](docs/devlog/)
 
 ## 실행
 
