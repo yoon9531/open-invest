@@ -193,3 +193,22 @@ def test_deflated_sharpe_penalizes_more_trials():
     assert 0 <= many < few <= 1
     eq = pd.Series([100, 110, 121.0], index=pd.to_datetime(["2020-01-02", "2020-12-31", "2021-12-31"]))
     assert year_concentration(eq)["years"] == 2
+
+
+def test_index_regime_holds_in_uptrend_exits_in_downtrend_no_lookahead(synth):
+    import numpy as np
+    from open_invest.strategy.allocation import IndexRegime, IndexRegimeParams
+
+    n = 300
+    dates = pd.bdate_range("2020-01-01", periods=n)
+    px = np.concatenate([np.linspace(100, 160, 200), np.linspace(160, 110, 100)])
+    f = pd.DataFrame({"open": px, "high": px, "low": px, "close": px, "volume": 1e6}, index=dates)
+    panel = panel_from_frames({"SPY": f})
+    st = IndexRegime(IndexRegimeParams(regime_ma=50))
+    r = run_backtest(panel, st, costs=FREE, limits=NO_LIMITS)
+    assert r.exposure.iloc[100:190].min() > 0.9  # 상승 추세에서는 거의 전부 투자
+    assert r.exposure.iloc[-1] == 0.0  # 하락 추세에서는 현금
+    # 뒤쪽 데이터를 잘라도 앞쪽 결과가 같아야 한다
+    cut = panel.truncate(dates[220])
+    r2 = run_backtest(cut, IndexRegime(IndexRegimeParams(regime_ma=50)), costs=FREE, limits=NO_LIMITS)
+    pd.testing.assert_series_equal(r.equity.loc[: dates[220]], r2.equity, check_names=False)

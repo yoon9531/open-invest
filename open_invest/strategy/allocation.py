@@ -1,0 +1,108 @@
+"""비중 목표형 전략: 지수 ETF를 기본으로 보유하고 조건에 따라 비중을 조절한다.
+
+종목을 고르지 않는다. 매일 "위험 자산을 계좌의 몇 %로 둘 것인가"를 정하고,
+현재 비중과의 차이가 허용 폭을 넘을 때만 매매한다.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Mapping
+
+import numpy as np
+import pandas as pd
+
+from open_invest.data.bars import Panel
+from open_invest.risk.guard import RiskGuard
+from open_invest.types import Decision, Order, Position
+
+
+def rebalance_orders(
+    targets: Mapping[str, float],
+    positions: Mapping[str, Position],
+    prices: Mapping[str, float],
+    equity: float,
+    guard: RiskGuard,
+    band: float,
+    reason: str,
+) -> list[Order]:
+    """목표 비중과 현재 비중의 차이를 주문으로 바꾼다.
+
+    - 차이가 band보다 작으면 건드리지 않는다(잦은 매매 방지). 목표가 0이면 전량 판다.
+    - 낙폭 경고 상태에서는 목표 비중에 guard.scale(0.5)을 곱한다.
+    - 매수는 guard.entries_allowed일 때만 낸다.
+    """
+    orders: list[Order] = []
+    for sym in sorted(set(targets) | set(positions)):
+        price = prices.get(sym)
+        if price is None or not price > 0 or equity <= 0:
+            continue
+        pos = positions.get(sym)
+        cur = pos.qty * price / equity if pos else 0.0
+        tgt = targets.get(sym, 0.0) * guard.scale
+        if tgt <= 0:
+            if pos:
+                orders.append(Order(sym, "SELL", pos.qty, reason))
+            continue
+        diff = tgt - cur
+        if abs(diff) < band and cur > 0:
+            continue
+        qty = math.floor(abs(diff) * equity / price)
+        if qty <= 0:
+            continue
+        if diff < 0:
+            orders.append(Order(sym, "SELL", min(qty, pos.qty), reason))
+        elif guard.entries_allowed:
+            orders.append(Order(sym, "BUY", qty, reason, stop=0.0))
+    return orders
+
+
+@dataclass(frozen=True)
+class IndexRegimeParams:
+    risk_symbol: str = "SPY"
+    safe_symbol: str | None = None  # 국면이 나쁠 때 옮겨 갈 자산. None이면 현금
+    regime_ma: int = 200
+    buffer: float = 0.0  # 이동평균 위아래 완충 폭. 0.02면 +2% 위에서 켜지고 −2% 아래에서 꺼진다
+    max_weight: float = 0.98  # 체결 갭과 비용을 위한 현금 여유 2%
+    band: float = 0.05  # 목표와 현재 비중 차이가 이보다 작으면 매매하지 않는다
+
+
+class IndexRegime:
+    """국면이 좋으면 지수를 보유하고, 나쁘면 현금이나 안전 자산으로 옮긴다."""
+
+    def __init__(self, params: IndexRegimeParams | None = None):
+        self.p = params or IndexRegimeParams()
+
+    def prepare(self, panel: Panel) -> None:
+        p = self.p
+        if p.risk_symbol not in panel.close.columns:
+            raise ValueError(f"{p.risk_symbol} 데이터가 없습니다.")
+        self._close = panel.close.ffill()
+        self._listed = panel.close.notna().cummax()  # 상장 이후인지
+        c = panel.close[p.risk_symbol].ffill()
+        ma = c.rolling(p.regime_ma, min_periods=p.regime_ma).mean()
+        on = np.zeros(len(c), dtype=bool)
+        state = False
+        for i, (ci, mi) in enumerate(zip(c.to_numpy(), ma.to_numpy())):
+            if not np.isnan(mi):
+                if ci > mi * (1 + p.buffer):
+                    state = True
+                elif ci < mi * (1 - p.buffer):
+                    state = False
+            on[i] = state
+        self._on = pd.Series(on, index=c.index)
+
+    def targets(self, date: pd.Timestamp) -> dict[str, float]:
+        p = self.p
+        if bool(self._on.loc[date]):
+            return {p.risk_symbol: p.max_weight}
+        if p.safe_symbol and p.safe_symbol in self._listed.columns and bool(self._listed.at[date, p.safe_symbol]):
+            return {p.safe_symbol: p.max_weight}
+        return {}
+
+    def on_close(self, date, positions, equity, guard) -> Decision:
+        prices = self._close.loc[date]
+        tg = self.targets(date)
+        px = {s: float(prices[s]) for s in set(tg) | set(positions) if pd.notna(prices.get(s))}
+        return Decision(rebalance_orders(tg, positions, px, equity, guard, self.p.band, "regime"))

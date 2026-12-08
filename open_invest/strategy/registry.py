@@ -10,9 +10,13 @@ import yaml
 
 from open_invest.backtest.costs import CostModel
 from open_invest.risk.guard import RiskLimits
+from open_invest.strategy.allocation import IndexRegime, IndexRegimeParams
 from open_invest.strategy.trend_momentum import TrendMomentum, TrendMomentumParams
 
-STRATEGIES = {"trend_momentum": (TrendMomentum, TrendMomentumParams)}
+STRATEGIES = {
+    "trend_momentum": (TrendMomentum, TrendMomentumParams),
+    "index_regime": (IndexRegime, IndexRegimeParams),
+}
 
 
 @dataclass(frozen=True)
