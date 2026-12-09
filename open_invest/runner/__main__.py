@@ -165,6 +165,9 @@ def main() -> None:
         if fx and curve:  # 원화 기준 수익률에 쓰는 시작일과 전 거래일의 환율
             first, prev = yahoo.latest_fx(fx_dir, curve[0][0]), yahoo.latest_fx(fx_dir, curve[-2][0] if len(curve) > 1 else curve[0][0])
             fx["first_rate"], fx["prev_rate"] = (first or fx)["rate"], (prev or fx)["rate"]
+            series = yahoo.fx_series(fx_dir, [c[0] for c in curve])  # 원화로 본 자산 추이와 하루 손익용
+            if series:
+                fx["series"] = series
         Path(args.file).write_text(
             build(store, spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, fx), encoding="utf-8")
         print(f"대시보드를 만들었다: {args.file}")

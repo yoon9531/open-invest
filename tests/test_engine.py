@@ -449,3 +449,13 @@ def test_latest_fx(tmp_path):
     assert latest_fx(tmp_path) == {"date": "2024-01-03", "rate": 1310.0}
     assert latest_fx(tmp_path, "2024-01-02") == {"date": "2024-01-02", "rate": 1300.5}
     assert latest_fx(tmp_path, "2023-12-31") is None
+
+
+def test_fx_series(tmp_path):
+    from open_invest.data.yahoo import fx_series
+
+    assert fx_series(tmp_path, ["2024-01-02"]) is None
+    (tmp_path / "USDKRW.csv").write_text("date,close\n2024-01-02,1300.5\n2024-01-03,1310.0\n2024-01-05,1320.0\n")
+    # 환율이 없는 날은 그 전 마지막 값을 쓴다
+    assert fx_series(tmp_path, ["2024-01-02", "2024-01-04", "2024-01-05"]) == [1300.5, 1310.0, 1320.0]
+    assert fx_series(tmp_path, ["2024-01-01", "2024-01-02"]) is None  # 첫날보다 앞선 환율이 없다

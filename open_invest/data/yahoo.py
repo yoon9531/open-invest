@@ -131,3 +131,21 @@ def latest_fx(path: str | Path, on_or_before: str | None = None) -> dict | None:
     with open(file, newline="") as f:
         rows = [r for r in csv.DictReader(f) if not on_or_before or r["date"] <= on_or_before]
     return {"date": rows[-1]["date"], "rate": float(rows[-1]["close"])} if rows else None
+
+
+def fx_series(path: str | Path, dates: list[str]) -> list[float] | None:
+    """dates 각각에 대해 그날까지의 마지막 환율. 환율 파일이 없거나 첫 날짜보다 앞선 값이 없으면 None."""
+    file = Path(path) / "USDKRW.csv"
+    if not file.exists() or not dates:
+        return None
+    with open(file, newline="") as f:
+        rows = [(r["date"], float(r["close"])) for r in csv.DictReader(f)]
+    out, i, last = [], 0, None
+    for d in dates:  # 두 목록 모두 날짜순
+        while i < len(rows) and rows[i][0] <= d:
+            last = rows[i][1]
+            i += 1
+        if last is None:
+            return None
+        out.append(round(last, 2))
+    return out
