@@ -192,8 +192,8 @@ footer { color: var(--ink2); font-size: 12px; }
 (function () {
   var D = JSON.parse(document.getElementById('data').textContent), app = document.getElementById('app');
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  var CUR = 'USD';
-  try { if (D && D.fx && localStorage.getItem('oi-currency') === 'KRW') CUR = 'KRW'; } catch (e) {}
+  var CUR = D && D.fx ? 'KRW' : 'USD';  // 환율이 있으면 원화가 기본. 달러를 골랐던 사람은 달러로 연다
+  try { if (CUR === 'KRW' && localStorage.getItem('oi-currency') === 'USD') CUR = 'USD'; } catch (e) {}
   function money(x, whole) {
     if (x == null) return '–';
     if (CUR === 'KRW') return '₩' + Math.round(Number(x) * D.fx.rate).toLocaleString('en-US');
@@ -211,8 +211,8 @@ footer { color: var(--ink2); font-size: 12px; }
   var h = '';
   h += '<header><h1>가상 계좌 대시보드</h1><span class="sub">전략 ' + esc(D.strategy.name) + ' v' + esc(D.strategy.version) +
     ' · 시작 ' + D.first_date + ' · 마지막 처리일 ' + D.last_date + ' · 실제 주문 없음(가상 체결)</span>' +
-    (D.fx ? '<span class="cur" role="group" aria-label="표시 통화"><button type="button" data-cur="USD" aria-pressed="' + (CUR === 'USD') + '">달러 $</button>' +
-      '<button type="button" data-cur="KRW" aria-pressed="' + (CUR === 'KRW') + '">원화 ₩</button></span>' : '') + '</header>';
+    (D.fx ? '<span class="cur" role="group" aria-label="표시 통화"><button type="button" data-cur="KRW" aria-pressed="' + (CUR === 'KRW') + '">원화 ₩</button>' +
+      '<button type="button" data-cur="USD" aria-pressed="' + (CUR === 'USD') + '">달러 $</button></span>' : '') + '</header>';
 
   var arrow = D.day_ret > 0 ? '<span class="arrow">▲</span>' : D.day_ret < 0 ? '<span class="arrow">▼</span>' : '';
   h += '<section class="card hero"><div><div class="k">현재 금액</div><div class="v">' + money(D.equity) + '</div>' +
