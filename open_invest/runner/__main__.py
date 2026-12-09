@@ -58,10 +58,10 @@ def symbol_names(path: Path) -> dict[str, dict]:
         return {r["symbol"]: {k: r.get(k) or "" for k in ("name", "short", "ko", "why")} for r in csv.DictReader(f)}
 
 
-def spy_index(data: str) -> dict[str, float] | None:
-    """비교선용 SPY 종가(날짜 → 값). 시세가 없으면 None."""
+def spy_index(data: str, symbol: str = "SPY") -> dict[str, float] | None:
+    """비교선용 종가(날짜 → 값). 기본은 SPY. 시세가 없으면 None."""
     try:
-        close = load_csv_dir(data, ["SPY"]).close["SPY"].dropna()
+        close = load_csv_dir(data, [symbol]).close[symbol].dropna()
     except Exception:
         return None
     return {str(d.date()): float(v) for d, v in close.items()}
@@ -209,7 +209,8 @@ def main() -> None:
         made = weekly(store, spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, git_commit())
         Path(args.file).write_text(
             build(store, spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, fx,
-                  symbol_names(Path(args.universe).parent / "names.csv"), made[1] if made else None, explain(spec, panel, store.get("last_date"), load_validation(spec))), encoding="utf-8")
+                  symbol_names(Path(args.universe).parent / "names.csv"), made[1] if made else None, explain(spec, panel, store.get("last_date"), load_validation(spec)),
+                  spy_index(args.data, "QQQ")), encoding="utf-8")
         print(f"대시보드를 만들었다: {args.file}")
         return
 

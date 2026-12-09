@@ -405,6 +405,9 @@ def test_dashboard_builds(tmp_path):
                   [("2024-02-01", "QQQ", "buy", 1, "trend", 0.0)], [("warn", "")])
     d = collect(st, {"2024-01-30": 400.0, "2024-02-01": 440.0})
     assert abs(d["ret"] + 0.05) < 1e-9 and abs(d["max_dd"] + 0.05) < 1e-9 and d["bench"] == [1000.0, 1100.0]
+    assert d["bench2"] is None and d["bench2_ret"] is None  # 둘째 비교선(QQQ)은 줄 때만
+    d2 = collect(st, None, benchmark2={"2024-01-30": 100.0, "2024-02-01": 120.0})
+    assert d2["bench2"] == [1000.0, 1200.0] and abs(d2["bench2_ret"] - 0.2) < 1e-9 and d2["bench"] is None
     assert [m[0] for m in d["months"]] == ["2024-01", "2024-02"] and abs(d["months"][1][1] + 0.05) < 1e-9
     assert abs(d["day_ret"] + 0.05) < 1e-9 and d["day_pnl"] == -50.0 and d["prev_equity"] == 1000.0
     assert d["positions"][0]["pnl"] == 50.0 and d["trade_stats"] == {"n": 1, "wins": 0, "total": -10.0, "avg": -10.0}

@@ -31,7 +31,8 @@ def _rows(store: Store, table: str) -> list[tuple]:
 
 def collect(store: Store, benchmark: dict[str, float] | None = None,
             dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None,
-            names: dict | None = None, weekly: str | None = None, about: dict | None = None) -> dict | None:
+            names: dict | None = None, weekly: str | None = None, about: dict | None = None,
+            benchmark2: dict[str, float] | None = None) -> dict | None:
     """대시보드에 넣을 자료. 계좌가 없으면 None."""
     acct, created = store.get("account"), store.get("created")
     curve = store.equity_curve()
@@ -45,11 +46,11 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
         peak = max(peak, eq)
         dds.append(eq / peak - 1)
 
-    bench = None
-    if benchmark:
-        base = benchmark.get(curve[0][0])
-        if base:
-            bench = [round(initial * benchmark[d] / base, 2) if d in benchmark else None for d, *_ in curve]
+    def rebased(index):  # 비교 지수를 계좌 시작 금액에 맞춘다
+        base = index.get(curve[0][0]) if index else None
+        return [round(initial * index[d] / base, 2) if d in index else None for d, *_ in curve] if base else None
+
+    bench, bench2 = rebased(benchmark), rebased(benchmark2)  # SPY와 둘째 비교선(QQQ)
 
     months, prev = [], initial
     for i, (d, eq, *_) in enumerate(curve):
@@ -99,6 +100,7 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
         "prev_equity": prev_equity, "day_pnl": equity - prev_equity, "day_ret": equity / prev_equity - 1,
         "ret": equity / initial - 1, "dd": dds[-1], "max_dd": min(dds),
         "bench_ret": (bench[-1] / initial - 1) if bench and bench[-1] else None,
+        "bench2": bench2, "bench2_ret": (bench2[-1] / initial - 1) if bench2 and bench2[-1] else None,
         "state": acct["guard"]["state"], "warn_count": acct["guard"]["warn_count"],
         "halt_count": acct["guard"]["halt_count"], "dd_warn": dd_warn, "dd_halt": dd_halt,
         "dates": [c[0] for c in curve], "eq": [round(c[1], 2) for c in curve],
@@ -175,8 +177,9 @@ def _add_krw(curve: list[tuple], fx: dict, initial: float, trades: list[dict], p
 
 def build(store: Store, benchmark: dict[str, float] | None = None,
           dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None,
-          names: dict | None = None, weekly: str | None = None, about: dict | None = None) -> str:
-    data = collect(store, benchmark, dd_warn, dd_halt, panel, fx, names, weekly, about)
+          names: dict | None = None, weekly: str | None = None, about: dict | None = None,
+          benchmark2: dict[str, float] | None = None) -> str:
+    data = collect(store, benchmark, dd_warn, dd_halt, panel, fx, names, weekly, about, benchmark2)
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     return TEMPLATE.replace("__DATA__", payload)
 
@@ -197,7 +200,7 @@ TEMPLATE = r"""<!DOCTYPE html>
      맨 위 요약만 면으로 띄우고, 나머지는 여백과 가는 선으로 나눈다. */
   --plane: #f5f6f8; --surface: #ffffff; --ink: #0f172a; --ink2: #475569;
   --line: #e2e8f0; --axis: #cbd5e1; --ring: #6d28d9; --select: #e2e8f0;
-  --s1: #6d28d9; --s2: #64748b; --fill1: rgba(109,40,217,0.10);
+  --s1: #6d28d9; --s2: #64748b; --s3: #a16207; --fill1: rgba(109,40,217,0.10);
   --good: #0aac23; --warn: #b45309; --warn-ink: #ffffff; --up: #c62828; --down: #1d4ed8;
   --font: "IBM Plex Sans KR", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Segoe UI", sans-serif;
 }
@@ -206,7 +209,7 @@ TEMPLATE = r"""<!DOCTYPE html>
     color-scheme: dark;
     --plane: #0b1120; --surface: #131a2a; --ink: #f1f5f9; --ink2: #a3afc2;
     --line: #243044; --axis: #3b4a61; --ring: #b9a5ff; --select: #334155;
-    --s1: #9273f0; --s2: #6f7c93; --fill1: rgba(146,115,240,0.18); --warn: #fbb315; --warn-ink: #0b0b0b;
+    --s1: #9273f0; --s2: #6f7c93; --s3: #b8892a; --fill1: rgba(146,115,240,0.18); --warn: #fbb315; --warn-ink: #0b0b0b;
     --up: #f26d6d; --down: #6b9cf7;
   }
 }
@@ -214,7 +217,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   color-scheme: dark;
   --plane: #0b1120; --surface: #131a2a; --ink: #f1f5f9; --ink2: #a3afc2;
   --line: #243044; --axis: #3b4a61; --ring: #b9a5ff; --select: #334155;
-  --s1: #9273f0; --s2: #6f7c93; --fill1: rgba(146,115,240,0.18); --warn: #fbb315; --warn-ink: #0b0b0b;
+  --s1: #9273f0; --s2: #6f7c93; --s3: #b8892a; --fill1: rgba(146,115,240,0.18); --warn: #fbb315; --warn-ink: #0b0b0b;
   --up: #f26d6d; --down: #6b9cf7;
 }
 * { box-sizing: border-box; }
@@ -230,6 +233,7 @@ h1 { font-size: 1.125rem; font-weight: 700; margin: 0; }
 .meta { color: var(--ink2); font-size: 0.8125rem; }
 .cur { margin-left: auto; }
 .seg { display: inline-flex; border: 1px solid var(--ink2); border-radius: 10px; padding: 2px; gap: 2px; }
+.seg[hidden] { display: none; }
 .seg button { font: 600 0.875rem var(--font); min-height: 44px; min-width: 76px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--ink2); cursor: pointer; transition: background-color .15s, color .15s; }
 .seg button:hover { color: var(--ink); }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
@@ -442,7 +446,7 @@ footer p { margin: 0 0 4px; }
   }
   function shown() {
     var K = krwMode(), EQ = seriesIn(D.eq), initial = K ? D.initial * FXS[0] / D.fx.rate : D.initial;  // 첫날 자산과 같은 환율로 맞춘다
-    return { K: K, EQ: EQ, BEN: D.bench ? seriesIn(D.bench) : null, initial: initial };
+    return { K: K, EQ: EQ, BEN: D.bench ? seriesIn(D.bench) : null, BEN2: D.bench2 ? seriesIn(D.bench2) : null, initial: initial };
   }
   function monthly(EQ, initial) {  // [['25.06', 수익률], …] 달의 마지막 거래일 자산끼리 비교
     var out = [], prev = initial;
@@ -467,7 +471,7 @@ footer p { margin: 0 0 4px; }
     var h = '', S = shown(), K = S.K ? D.krw : null, EQ = S.EQ, BEN = S.BEN, initial = S.initial, n = D.dates.length;
     var prevEq = n > 1 ? EQ[n - 2] : initial;
     var dayPnl = EQ[n - 1] - prevEq, dayRet = K ? K.day_ret : D.day_ret, totRet = K ? K.ret : D.ret;
-    var spyRet = D.bench_ret == null ? null : K ? (1 + D.bench_ret) * (1 + K.fx_ret) - 1 : D.bench_ret;
+    var inCur = function (r) { return r == null ? null : K ? (1 + r) * (1 + K.fx_ret) - 1 : r; }, spyRet = inCur(D.bench_ret), qqqRet = inCur(D.bench2_ret);
     var basis = K ? '원화 기준' : '달러 기준';
 
     h += '<div class="top"><h1>가상 계좌 대시보드</h1><span class="meta">전략 ' + esc(D.strategy.name) + ' v' + esc(D.strategy.version) +
@@ -489,6 +493,7 @@ footer p { margin: 0 0 4px; }
 
     var facts = [];
     if (spyRet != null) facts.push(fact('SPY 대비', col(totRet - spyRet, pp(totRet - spyRet)), '', '계좌 ' + pct(totRet) + ' · SPY ' + pct(spyRet)));
+    if (spyRet != null && qqqRet != null) facts[0] = facts[0].replace('</div></dd>', '<br>QQQ 대비 ' + col(totRet - qqqRet, pp(totRet - qqqRet)) + ' · QQQ ' + pct(qqqRet) + '</div></dd>');
     var used = Math.min(1, -D.dd / D.dd_halt), left = Math.max(0, D.dd_halt + D.dd);
     facts.push(fact('정지선까지 남은 낙폭', (left * 100).toFixed(2) + '%p',
       '<div class="gauge' + (-D.dd >= D.dd_warn ? ' over' : '') + '" role="img" aria-label="현재 낙폭 ' + (-D.dd * 100).toFixed(2) + '%, 경고선 ' + (D.dd_warn * 100) + '%, 정지선 ' + (D.dd_halt * 100) + '%">' +
@@ -592,12 +597,12 @@ footer p { margin: 0 0 4px; }
       if (A.validation) {  // 과거 검증 결과. 금액 없이 비율만
         var V = A.validation, plain = function (x, d) { return x == null ? '–' : (x * 100).toFixed(d == null ? 1 : d) + '%'; }, vr = [];
         (V.periods || []).forEach(function (q) {
-          [['전략', q.strategy], ['SPY 보유', q.spy]].forEach(function (w) { if (w[1]) vr.push([esc(q.label) + ' · ' + w[0], plain(w[1].cagr), plain(w[1].mdd), w[1].calmar == null ? '–' : w[1].calmar.toFixed(2)]); });
+          [['전략', q.strategy], ['SPY 보유', q.spy], ['QQQ 보유', q.qqq]].forEach(function (w) { if (w[1]) vr.push([esc(q.label) + ' · ' + w[0], plain(w[1].cagr), plain(w[1].mdd), w[1].calmar == null ? '–' : w[1].calmar.toFixed(2)]); });
         });
         b += '<h3>과거 검증 결과</h3><p class="note">' + esc(V.method || '') + ' ' + (V.periods || []).map(function (q) { return esc(q.label) + ': ' + esc(q.range); }).join(', ') + '.</p>' +
           table('과거 검증 결과', [['구간', 1], ['연수익률'], ['최대 낙폭'], ['수익 ÷ 낙폭']], vr, '');
         var li = [];
-        if (V.final) li.push('설정을 정한 뒤 한 번만 열어 본 기간(' + esc(V.final.range) + '): 전략 ' + pct(V.final.strategy.total, 1) + ', 최대 낙폭 ' + plain(V.final.strategy.mdd) + (V.final.spy ? '. 같은 기간 SPY ' + pct(V.final.spy.total, 1) : '') + '.');
+        if (V.final) li.push('설정을 정한 뒤 한 번만 열어 본 기간(' + esc(V.final.range) + '): 전략 ' + pct(V.final.strategy.total, 1) + ', 최대 낙폭 ' + plain(V.final.strategy.mdd) + (V.final.spy ? '. 같은 기간 SPY ' + pct(V.final.spy.total, 1) : '') + (V.final.qqq ? ', QQQ ' + pct(V.final.qqq.total, 1) + '(최대 낙폭 ' + plain(V.final.qqq.mdd) + ')' : '') + '.');
         (V.notes || []).forEach(function (x) { li.push(esc(x)); });
         li.push('수익 ÷ 낙폭은 연수익률을 최대 낙폭으로 나눈 값(칼마 지수)이다. 클수록 같은 낙폭에서 더 벌었다는 뜻이다.');
         li.push('과거 자료로 계산한 값이며 앞으로의 수익을 보장하지 않는다. 출처: ' + esc(V.source || '') + ' (' + esc(V.date || '') + ').');
@@ -727,13 +732,14 @@ footer p { margin: 0 0 4px; }
   function draw() {
     var S = shown(), EQ = S.EQ, BEN = S.BEN, n = D.dates.length, i0 = RANGE && n > RANGE ? n - RANGE : 0;
     var dates = D.dates.slice(i0), cut = function (a) { return a.slice(i0); };
-    // 고른 기간이 시작하기 직전 값을 0%로 맞춘다. 계좌 선만 강조색, SPY는 회색 기준선
+    // 고른 기간이 시작하기 직전 값을 0%로 맞춘다. 계좌 선만 강조색, SPY는 회색 기준선, QQQ는 금색 가는 선
     var rebase = function (a, first) { var base = i0 ? a[i0 - 1] : first; return cut(a).map(function (v) { return v == null || !base ? null : v / base - 1; }); };
     var s1 = [];
+    if (S.BEN2) s1.push({ name: 'QQQ', v: rebase(S.BEN2, S.initial), c: 'var(--s3)' });
     if (BEN) s1.push({ name: 'SPY', v: rebase(BEN, S.initial), c: 'var(--s2)' });
     s1.push({ name: '가상 계좌', short: '계좌', v: rebase(EQ, S.initial), c: 'var(--s1)', w: 2.5 });
     chart(document.getElementById('c1'), dates, s1, { h: 240, hs: 200, ends: true, xaxis: true, zero: true,
-      label: '누적 수익률 비교. 가상 계좌와 SPY. 자세한 값은 아래 표로 보기에 있습니다.', fmt: axisPct, tip: function (v) { return pct(v); } });
+      label: '누적 수익률 비교. 가상 계좌와 SPY' + (S.BEN2 ? ', QQQ' : '') + '. 자세한 값은 아래 표로 보기에 있습니다.', fmt: axisPct, tip: function (v) { return pct(v); } });
     var title = document.getElementById('c3t'), unit = document.getElementById('c3u');
     if (unit) unit.hidden = BAR !== 'day';  // 수익률·금액 선택은 하루 단위에서만
     if (BAR === 'day' && UNIT === 'amt' && title) {  // 전 거래일 대비 손익 금액. 표시 통화의 금액으로 바꿔서 그린다
