@@ -382,3 +382,28 @@ def test_store_text_roundtrip(tmp_path):
     assert len(b.recent("trades")) == len(b.recent("orders")) == len(b.recent("events")) == 1
     b.commit_day("2024-01-03", {"cash": 2.0}, 101.0, 2.0, 0.3, "normal", [], [("2024-01-03", "IEF", "buy", 1, "trend", 0.0)], [])
     assert [r[0] for r in b.recent("orders")] == [1, 2]
+
+
+def test_dashboard_builds(tmp_path):
+    from open_invest.runner.dashboard import build, collect
+    from open_invest.runner.store import Store
+
+    st = Store(tmp_path / "d.db")
+    assert "계좌가 아직 없습니다" in build(st)  # 빈 저장소에서도 오류 없이 만든다
+    guard = {"state": "normal", "warn_count": 0, "halt_count": 0}
+    st.set("created", {"initial_cash": 1000.0, "first_date": "2024-01-30"})
+    st.set("strategy", {"name": "t", "version": 1})
+    st.commit_day("2024-01-30", {"cash": 1000.0, "positions": {}, "queue": [], "guard": guard}, 1000.0, 1000.0, 0.0, "normal", [], [], [])
+    assert collect(st)["trades"] == [] and "__DATA__" not in build(st)  # 거래가 없는 새 계좌
+    acct = {"cash": 400.0, "guard": guard, "queue": [[{"symbol": "QQQ", "side": "buy", "qty": 1, "reason": "trend", "stop": 0.0}]],
+            "positions": {"SPY": {"qty": 5, "entry_price": 100.0, "entry_date": "2024-01-31T00:00:00", "stop": 85.0}}}
+    st.set("last_marks", {"SPY": 110.0})
+    st.commit_day("2024-02-01", acct, 950.0, 400.0, 0.55, "normal",
+                  [("IEF", "2024-01-31", "2024-02-01", 2, 50.0, 45.0, -10.0, "stop")],
+                  [("2024-02-01", "QQQ", "buy", 1, "trend", 0.0)], [("warn", "")])
+    d = collect(st, {"2024-01-30": 400.0, "2024-02-01": 440.0})
+    assert abs(d["ret"] + 0.05) < 1e-9 and abs(d["max_dd"] + 0.05) < 1e-9 and d["bench"] == [1000.0, 1100.0]
+    assert [m[0] for m in d["months"]] == ["2024-01", "2024-02"] and abs(d["months"][1][1] + 0.05) < 1e-9
+    assert d["positions"][0]["pnl"] == 50.0 and d["trade_stats"] == {"n": 1, "wins": 0, "total": -10.0, "avg": -10.0}
+    html = build(st)
+    assert "IEF" in html and "QQQ" in html and "<!DOCTYPE html>" in html
