@@ -10,9 +10,22 @@ import yaml
 
 from open_invest.backtest.costs import CostModel
 from open_invest.risk.guard import RiskLimits
+from open_invest.strategy.allocation import (
+    GradedExposure, GradedExposureParams, IndexRegime, IndexRegimeParams, Rotation, RotationParams,
+    TrendBasket, TrendBasketParams, VolTarget, VolTargetParams,
+)
+from open_invest.strategy.mean_reversion import MeanReversion, MeanReversionParams
 from open_invest.strategy.trend_momentum import TrendMomentum, TrendMomentumParams
 
-STRATEGIES = {"trend_momentum": (TrendMomentum, TrendMomentumParams)}
+STRATEGIES = {
+    "trend_momentum": (TrendMomentum, TrendMomentumParams),
+    "index_regime": (IndexRegime, IndexRegimeParams),
+    "graded_exposure": (GradedExposure, GradedExposureParams),
+    "vol_target": (VolTarget, VolTargetParams),
+    "rotation": (Rotation, RotationParams),
+    "trend_basket": (TrendBasket, TrendBasketParams),
+    "mean_reversion": (MeanReversion, MeanReversionParams),
+}
 
 
 @dataclass(frozen=True)
@@ -27,7 +40,9 @@ class StrategySpec:
 
     def build(self, overrides: dict | None = None):
         cls, params_cls = STRATEGIES[self.name]
-        return cls(params_cls(**{**self.params, **(overrides or {})}))
+        merged = {**self.params, **(overrides or {})}
+        merged = {k: tuple(v) if isinstance(v, list) else v for k, v in merged.items()}
+        return cls(params_cls(**merged))
 
 
 def load_spec(path: str | Path) -> StrategySpec:

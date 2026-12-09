@@ -1,0 +1,35 @@
+# 단기 평균회귀: 상승 추세 종목의 급한 눌림을 사서 반등에 판다
+# 기각됨: 검증 미달. 시험 기록부(docs/research/trial-ledger.md) 7번(H6) 참고. 재현용으로만 둔다.
+name: mean_reversion
+version: 1
+status: rejected
+
+params:
+  regime_symbol: SPY
+  regime_ma: 200
+  trend_ma: 200
+  rsi_period: 2
+  rsi_threshold: 10
+  exit_ma: 5
+  max_hold: 10
+  max_positions: 10
+  atr_period: 20
+  stop_atr_mult: 3.0
+  min_price: 5.0
+
+risk:
+  risk_per_trade: 0.0075
+  max_weight: 0.20
+  daily_loss_limit: 0.02
+  dd_warn: 0.10
+  dd_halt: 0.15
+
+costs:
+  commission_rate: 0.001
+  half_spread_bps: 2.0
+  slippage_bps: 3.0
+
+grid:
+  rsi_threshold: [5, 10, 15]
+  exit_ma: [5, 10]
+  max_positions: [10, 15]
