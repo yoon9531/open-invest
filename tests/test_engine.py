@@ -407,3 +407,29 @@ def test_dashboard_builds(tmp_path):
     assert d["positions"][0]["pnl"] == 50.0 and d["trade_stats"] == {"n": 1, "wins": 0, "total": -10.0, "avg": -10.0}
     html = build(st)
     assert "IEF" in html and "QQQ" in html and "<!DOCTYPE html>" in html
+
+
+def test_loss_diagnosis_tags():
+    import pandas as pd
+
+    from open_invest.data.bars import Panel
+    from open_invest.runner.diagnosis import diagnose
+
+    idx = pd.bdate_range("2024-01-01", periods=6)
+    close = pd.DataFrame({"AAA": [100, 108, 104, 99, 96, 90], "SPY": [100, 101, 102, 103, 104, 105]}, index=idx, dtype=float)
+    panel = Panel(open=close, high=close, low=close, close=close, volume=close)
+    day = lambda i: str(idx[i].date())
+    trades = [
+        {"symbol": "AAA", "entry_date": day(0), "exit_date": day(5), "qty": 1, "entry": 100.0, "exit": 90.0, "pnl": -10.0, "reason": "stop"},
+        {"symbol": "AAA", "entry_date": day(0), "exit_date": day(1), "qty": 1, "entry": 100.0, "exit": 108.0, "pnl": 8.0, "reason": "t"},
+        {"symbol": "AAA", "entry_date": day(0), "exit_date": day(3), "qty": 1, "entry": 100.0, "exit": 99.0, "pnl": -1.0, "reason": "risk_halt"},
+    ]
+    held = [{"symbol": "AAA", "pnl": -4.0, "mark": 96.0, "entry": 100.0, "since": day(0), "stop": 85.0}]
+    d = diagnose(trades, held, day(4), 1000.0, panel)
+    assert [x["pnl"] for x in d["closed"]] == [-10.0, -1.0] and d["total"] == -11.0  # 이익 거래는 빠진다
+    stop = d["closed"][0]
+    assert stop["primary"] == "갭 하락 체결" and {"진입 직후 반전", "이익 반납", "이 자산만 하락"} <= set(stop["tags"])
+    assert d["closed"][1]["primary"] == "낙폭 한도 청산" and "진입 직후 반전" not in d["closed"][1]["tags"]
+    assert d["held"][0]["tags"] == ["이익 반납", "이 자산만 하락"] and "손절가까지" in d["held"][0]["text"]
+    assert [s["cause"] for s in d["summary"]] == ["낙폭 한도 청산", "갭 하락 체결"]
+    assert diagnose(trades, [], day(5), 1000.0)["closed"][0]["tags"] == ["기타"]  # 시세가 없어도 돈다

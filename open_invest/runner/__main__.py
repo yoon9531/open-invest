@@ -152,8 +152,13 @@ def main() -> None:
 
         if not args.file:
             sys.exit("--file 이 필요합니다.")
+        try:  # 손실 원인을 재는 데 쓰는 시세. 없으면 청산 방식만 표시한다
+            syms = needed_symbols(spec)
+            panel = load_csv_dir(args.data, sorted(set(syms) | {"SPY"}) if syms else None)
+        except Exception:
+            panel = None
         Path(args.file).write_text(
-            build(Store(state), spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt), encoding="utf-8")
+            build(Store(state), spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel), encoding="utf-8")
         print(f"대시보드를 만들었다: {args.file}")
         return
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
+from open_invest.runner.diagnosis import diagnose
 from open_invest.runner.store import Store
 
 EVENT_NAMES = {
@@ -28,7 +29,7 @@ def _rows(store: Store, table: str) -> list[tuple]:
 
 
 def collect(store: Store, benchmark: dict[str, float] | None = None,
-            dd_warn: float = 0.10, dd_halt: float = 0.15) -> dict | None:
+            dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None) -> dict | None:
     """대시보드에 넣을 자료. 계좌가 없으면 None."""
     acct, created = store.get("account"), store.get("created")
     curve = store.equity_curve()
@@ -81,6 +82,7 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
         "dates": [c[0] for c in curve], "eq": [round(c[1], 2) for c in curve],
         "dds": [round(x, 5) for x in dds], "bench": bench, "months": months,
         "positions": positions,
+        "losses": diagnose(trades, positions, curve[-1][0], initial, panel),
         "pending": [o for batch in acct["queue"] for o in batch],
         "trades": trades,
         "trade_stats": {
@@ -93,8 +95,8 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
 
 
 def build(store: Store, benchmark: dict[str, float] | None = None,
-          dd_warn: float = 0.10, dd_halt: float = 0.15) -> str:
-    data = collect(store, benchmark, dd_warn, dd_halt)
+          dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None) -> str:
+    data = collect(store, benchmark, dd_warn, dd_halt, panel)
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     return TEMPLATE.replace("__DATA__", payload)
 
@@ -108,7 +110,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 <meta name="claude:search" content="자동매매 프로그램의 가상 계좌 대시보드. 자산 곡선과 낙폭, 현재 보유 종목, 다음 거래일 주문, 청산된 거래의 손익, 주문과 사건 기록, 월별 수익률을 한 화면에서 확인한다. 실제 주문이 아닌 가상 체결 결과이며 밝은 화면과 어두운 화면을 모두 지원한다.">
 <style>
 :root {
-  /* 배치: 요약 타일 → 자산·낙폭 차트 → 보유·주문 → 매매 로그 → 주문·사건 → 월별 수익률 */
+  /* 배치: 요약 타일 → 자산·낙폭 차트 → 보유·주문 → 매매 로그 → 손실 원인 → 주문·사건 → 월별 수익률 */
   --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
   --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
   --s1: #257de0; --s2: #f47230; --fill1: rgba(37,125,224,0.12);
@@ -155,6 +157,9 @@ th { color: var(--ink2); font-weight: 500; }
 th:first-child, td:first-child, .left th, .left td { text-align: left; }
 tr:last-child td { border-bottom: 0; }
 .empty { color: var(--ink2); padding: 8px 0; }
+.tag { display: inline-block; border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; margin-right: 4px; font-size: 12px; color: var(--ink2); }
+.wrap td:last-child { white-space: normal; min-width: 260px; }
+h3 { font-size: 13px; margin: 14px 0 6px; color: var(--ink2); font-weight: 600; }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--ink2); font-size: 12px; margin-bottom: 4px; }
 .legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; }
 .chart { position: relative; }
@@ -215,6 +220,21 @@ footer { color: var(--ink2); font-size: 12px; }
     table(['종목', '매수일', '매도일', '수량', '매수가', '매도가', '손익', '수익률', '사유'],
       D.trades.slice().reverse().map(function (t) { return [esc(t.symbol), t.entry_date, t.exit_date, t.qty, money(t.entry), money(t.exit),
         '<span class="' + cls(t.pnl) + '">' + signed(t.pnl) + '</span>', pct(t.exit / t.entry - 1), esc(t.reason)]; }), '') + '</section>';
+
+  var Ls = D.losses, tags = function (a) { return a.map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join(''); };
+  h += '<section class="card left wrap"><h2>손실 원인 정리</h2>';
+  if (!Ls.closed.length && !Ls.held.length) h += '<div class="empty">손실로 끝난 거래도, 평가 손실 중인 보유도 없습니다.</div>';
+  else {
+    h += '<div class="sub">손실로 끝난 거래 ' + Ls.closed.length + '건, 합계 <span class="' + cls(Ls.total) + '">' + signed(Ls.total) + '</span>. 원인은 가격 자료로 잰 사실에 따라 자동으로 붙입니다' +
+      (Ls.has_prices ? '' : '(시세가 없어 청산 방식만 표시)') + '. 새 규칙의 후보일 뿐이며, 규칙으로 넣으려면 검증 기준을 통과해야 합니다.</div>';
+    if (Ls.summary.length) h += '<h3>원인별 합계</h3>' + table(['대표 원인', '건수', '손익', '살펴볼 점'], Ls.summary.map(function (x) {
+      return [esc(x.cause), x.n, '<span class="down">' + signed(x.pnl) + '</span>', esc(x.hint)]; }), '');
+    if (Ls.closed.length) h += '<h3>손실 거래</h3>' + table(['종목', '매도일', '손익', '원금 대비', '원인', '경위'], Ls.closed.map(function (x) {
+      return [esc(x.symbol), x.exit_date, '<span class="down">' + signed(x.pnl) + '</span>', pct(x.impact), tags(x.tags), esc(x.text)]; }), '');
+    if (Ls.held.length) h += '<h3>평가 손실 중인 보유</h3>' + table(['종목', '평가 손익', '원인', '경위'], Ls.held.map(function (x) {
+      return [esc(x.symbol), '<span class="down">' + signed(x.pnl) + '</span>', tags(x.tags) || '–', esc(x.text)]; }), '');
+  }
+  h += '</section>';
 
   h += '<section class="two"><div class="card"><h2>주문 기록</h2>' + table(['판단일', '종목', '방향', '수량', '사유'],
     D.orders.slice().reverse().map(function (o) { return [o.date, esc(o.symbol), side(o.side), o.qty, esc(o.reason)]; }), '주문이 아직 없습니다.') + '</div>' +
