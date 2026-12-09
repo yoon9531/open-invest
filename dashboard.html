@@ -7,7 +7,7 @@
 <meta name="claude:search" content="자동매매 프로그램의 가상 계좌 대시보드. 자산 곡선과 낙폭, 현재 보유 종목, 다음 거래일 주문, 청산된 거래의 손익, 주문과 사건 기록, 월별 수익률을 한 화면에서 확인한다. 실제 주문이 아닌 가상 체결 결과이며 밝은 화면과 어두운 화면을 모두 지원한다.">
 <style>
 :root {
-  /* 배치: 요약 타일 → 자산·낙폭 차트 → 보유·주문 → 매매 로그 → 주문·사건 → 월별 수익률 */
+  /* 배치: 요약 타일 → 자산·낙폭 차트 → 보유·주문 → 매매 로그 → 손실 원인 → 주문·사건 → 월별 수익률 */
   --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
   --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
   --s1: #257de0; --s2: #f47230; --fill1: rgba(37,125,224,0.12);
@@ -54,6 +54,9 @@ th { color: var(--ink2); font-weight: 500; }
 th:first-child, td:first-child, .left th, .left td { text-align: left; }
 tr:last-child td { border-bottom: 0; }
 .empty { color: var(--ink2); padding: 8px 0; }
+.tag { display: inline-block; border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; margin-right: 4px; font-size: 12px; color: var(--ink2); }
+.wrap td:last-child { white-space: normal; min-width: 260px; }
+h3 { font-size: 13px; margin: 14px 0 6px; color: var(--ink2); font-weight: 600; }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--ink2); font-size: 12px; margin-bottom: 4px; }
 .legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; }
 .chart { position: relative; }
@@ -69,7 +72,7 @@ footer { color: var(--ink2); font-size: 12px; }
 </head>
 <body>
 <main id="app"></main>
-<script id="data" type="application/json">{"generated": "2026-12-09 06:24 UTC", "strategy": {"name": "trend_basket", "version": 1}, "first_date": "2026-12-08", "last_date": "2026-12-08", "initial": 10000.0, "equity": 10000.0, "cash": 10000.0, "exposure": 0.0, "ret": 0.0, "dd": 0.0, "max_dd": 0.0, "bench_ret": 0.0, "state": "normal", "warn_count": 0, "halt_count": 0, "dd_warn": 0.1, "dd_halt": 0.15, "dates": ["2026-12-08"], "eq": [10000.0], "dds": [0.0], "bench": [10000.0], "months": [["2026-12", 0.0]], "positions": [], "pending": [], "trades": [], "trade_stats": {"n": 0, "wins": 0, "total": 0, "avg": 0.0}, "orders": [], "events": []}</script>
+<script id="data" type="application/json">{"generated": "2026-12-09 06:27 UTC", "strategy": {"name": "trend_basket", "version": 1}, "first_date": "2026-12-08", "last_date": "2026-12-08", "initial": 10000.0, "equity": 10000.0, "cash": 10000.0, "exposure": 0.0, "ret": 0.0, "dd": 0.0, "max_dd": 0.0, "bench_ret": 0.0, "state": "normal", "warn_count": 0, "halt_count": 0, "dd_warn": 0.1, "dd_halt": 0.15, "dates": ["2026-12-08"], "eq": [10000.0], "dds": [0.0], "bench": [10000.0], "months": [["2026-12", 0.0]], "positions": [], "losses": {"closed": [], "held": [], "summary": [], "total": 0, "has_prices": true}, "pending": [], "trades": [], "trade_stats": {"n": 0, "wins": 0, "total": 0, "avg": 0.0}, "orders": [], "events": []}</script>
 <script>
 (function () {
   var D = JSON.parse(document.getElementById('data').textContent), app = document.getElementById('app');
@@ -114,6 +117,21 @@ footer { color: var(--ink2); font-size: 12px; }
     table(['종목', '매수일', '매도일', '수량', '매수가', '매도가', '손익', '수익률', '사유'],
       D.trades.slice().reverse().map(function (t) { return [esc(t.symbol), t.entry_date, t.exit_date, t.qty, money(t.entry), money(t.exit),
         '<span class="' + cls(t.pnl) + '">' + signed(t.pnl) + '</span>', pct(t.exit / t.entry - 1), esc(t.reason)]; }), '') + '</section>';
+
+  var Ls = D.losses, tags = function (a) { return a.map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join(''); };
+  h += '<section class="card left wrap"><h2>손실 원인 정리</h2>';
+  if (!Ls.closed.length && !Ls.held.length) h += '<div class="empty">손실로 끝난 거래도, 평가 손실 중인 보유도 없습니다.</div>';
+  else {
+    h += '<div class="sub">손실로 끝난 거래 ' + Ls.closed.length + '건, 합계 <span class="' + cls(Ls.total) + '">' + signed(Ls.total) + '</span>. 원인은 가격 자료로 잰 사실에 따라 자동으로 붙입니다' +
+      (Ls.has_prices ? '' : '(시세가 없어 청산 방식만 표시)') + '. 새 규칙의 후보일 뿐이며, 규칙으로 넣으려면 검증 기준을 통과해야 합니다.</div>';
+    if (Ls.summary.length) h += '<h3>원인별 합계</h3>' + table(['대표 원인', '건수', '손익', '살펴볼 점'], Ls.summary.map(function (x) {
+      return [esc(x.cause), x.n, '<span class="down">' + signed(x.pnl) + '</span>', esc(x.hint)]; }), '');
+    if (Ls.closed.length) h += '<h3>손실 거래</h3>' + table(['종목', '매도일', '손익', '원금 대비', '원인', '경위'], Ls.closed.map(function (x) {
+      return [esc(x.symbol), x.exit_date, '<span class="down">' + signed(x.pnl) + '</span>', pct(x.impact), tags(x.tags), esc(x.text)]; }), '');
+    if (Ls.held.length) h += '<h3>평가 손실 중인 보유</h3>' + table(['종목', '평가 손익', '원인', '경위'], Ls.held.map(function (x) {
+      return [esc(x.symbol), '<span class="down">' + signed(x.pnl) + '</span>', tags(x.tags) || '–', esc(x.text)]; }), '');
+  }
+  h += '</section>';
 
   h += '<section class="two"><div class="card"><h2>주문 기록</h2>' + table(['판단일', '종목', '방향', '수량', '사유'],
     D.orders.slice().reverse().map(function (o) { return [o.date, esc(o.symbol), side(o.side), o.qty, esc(o.reason)]; }), '주문이 아직 없습니다.') + '</div>' +
