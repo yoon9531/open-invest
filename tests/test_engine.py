@@ -426,6 +426,7 @@ def test_dashboard_builds(tmp_path):
     assert abs(sp["fx_cash"] + 1000 * 200) < 1e-6 and sp["fx_stock"] == 0.0
     assert abs(tr["fx_krw"] - 2 * 50 * (1100 - 1300)) < 1e-6 and abs(pos["fx_krw"] - 5 * 100 * (1100 - 1300)) < 1e-6
     assert collect(st, names={"SPY": "SPDR S&P 500 ETF Trust"})["names"]["SPY"].startswith("SPDR") and "SPDR Gold" in build(st, names={"GLD": "SPDR Gold Shares"})
+    assert collect(st)["weekly"] is None and "주간 리포트 본문" in build(st, weekly="# 주간 리포트 본문")
     assert "pnl_krw" not in d["trades"][0] and "krw" not in d["trade_stats"]  # 날짜별 환율이 없으면 붙이지 않는다
 
 

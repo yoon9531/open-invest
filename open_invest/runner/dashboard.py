@@ -31,7 +31,7 @@ def _rows(store: Store, table: str) -> list[tuple]:
 
 def collect(store: Store, benchmark: dict[str, float] | None = None,
             dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None,
-            names: dict | None = None) -> dict | None:
+            names: dict | None = None, weekly: str | None = None) -> dict | None:
     """대시보드에 넣을 자료. 계좌가 없으면 None."""
     acct, created = store.get("account"), store.get("created")
     curve = store.equity_curve()
@@ -105,6 +105,7 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
         "dds": [round(x, 5) for x in dds], "bench": bench, "months": months,
         "fx": fx,  # {"date", "rate", "series"(날짜별)}: 원화 표시에 쓰는 원/달러 환율. 없으면 달러로만 보인다
         "positions": positions,
+        "weekly": weekly,  # 이번 주 주간 리포트 본문(Markdown). 없으면 탭을 만들지 않는다
         "names": names or {},  # 종목 코드 → {"name", "ko", "why"}
         "losses": losses,
         "pending": [o for batch in acct["queue"] for o in batch],
@@ -173,8 +174,8 @@ def _add_krw(curve: list[tuple], fx: dict, initial: float, trades: list[dict], p
 
 def build(store: Store, benchmark: dict[str, float] | None = None,
           dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None,
-          names: dict | None = None) -> str:
-    data = collect(store, benchmark, dd_warn, dd_halt, panel, fx, names)
+          names: dict | None = None, weekly: str | None = None) -> str:
+    data = collect(store, benchmark, dd_warn, dd_halt, panel, fx, names, weekly)
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     return TEMPLATE.replace("__DATA__", payload)
 
@@ -257,6 +258,10 @@ h1 { font-size: 1.125rem; font-weight: 700; margin: 0; }
 .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
 .panel[hidden] { display: none; }
 .gap { margin-top: 32px; }
+.report { max-width: 860px; }
+.report p, .report li { margin: 0 0 6px; }
+.report ul { margin: 0; padding-left: 20px; }
+.report h3 { margin-top: 26px; font-size: 0.9375rem; }
 .plothead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-bottom: 6px; }
 .plothead .legend, .plothead .sublabel { margin: 0; }
 .seg.small button { min-height: 32px; min-width: 0; padding: 0 12px; font-size: 0.8125rem; }
@@ -395,6 +400,7 @@ footer p { margin: 0 0 4px; }
     return vals.map(function (v, i) { return v == null ? null : v * FXS[i] / D.fx.rate; });
   }
   var TABS = [['overview', '개요'], ['risk', '손실·위험'], ['trades', '매매'], ['records', '기록']];
+  if (D.weekly) TABS.push(['weekly', '주간 리포트']);
   var TAB = 'overview', RANGE = 63;
   (function () { var hsh = (location.hash || '').slice(1); if (TABS.some(function (t) { return t[0] === hsh; })) TAB = hsh; })();
   var RANGES = [[21, '1개월'], [63, '3개월'], [252, '1년'], [0, '전체']];
@@ -504,12 +510,31 @@ footer p { margin: 0 0 4px; }
       '<h2 class="gap">사건 기록</h2><p class="note">한도 경고와 정지, 배당, 전략 버전 변경.</p>' + table('사건 기록', [['날짜', 1], ['사건', 2], ['내용', 1]],
         D.events.slice().reverse().map(function (e) { return [e.date, esc(e.kind), esc(e.detail)]; }), '사건이 없습니다.');
     h += panel('records', b);
+    if (D.weekly) h += panel('weekly', '<div class="report">' + md(D.weekly) + '</div>');
 
     h += '<footer><p>만든 시각 ' + D.generated + ' · 마지막 처리일 ' + D.last_date + ' · 가상 체결 결과이며 실제 계좌가 아닙니다. 배당은 근사로 반영합니다.</p>' +
       (D.fx ? '<p>원화로 볼 때 수익률, 자산 추이, 하루 손익은 그날 환율로, 매매 손익과 보유 평가 손익은 사고판 날의 환율로 계산합니다. 돈은 시작할 때 모두 달러로 바꿔 둔 것으로 보며, 환율 손익은 주식으로 들고 있던 동안의 몫과 달러 현금으로 있던 동안의 몫으로 나눕니다(환전 수수료 제외). 현재가, 평가액, 현금은 ' + D.fx.date + ' 환율(1달러 = ' +
         D.fx.rate.toLocaleString('en-US', { maximumFractionDigits: 2 }) + '원)을 곱한 값입니다.</p>' : '') + '</footer>';
     app.innerHTML = h;
     draw();
+  }
+
+  // 주간 리포트 본문(제목, 표, 목록, 문단만 쓰는 Markdown)을 화면 요소로 옮긴다
+  function md(text) {
+    var out = '', lines = text.split('\n'), i = 0, cells = function (l) { return l.replace(/^\||\|$/g, '').split('|').map(function (c) { return esc(c.trim()); }); };
+    while (i < lines.length) {
+      var l = lines[i];
+      if (/^# /.test(l)) { out += '<h2>' + esc(l.slice(2)) + '</h2>'; i++; }
+      else if (/^## /.test(l)) { out += '<h3>' + esc(l.slice(3)) + '</h3>'; i++; }
+      else if (/^\|/.test(l)) {
+        var head = cells(l), rows = []; i += 2;  // 둘째 줄은 구분선
+        while (i < lines.length && /^\|/.test(lines[i])) rows.push(cells(lines[i++]));
+        out += table(head.filter(Boolean).join(', ') || '표', head.map(function (x, j) { return [x || '<span class="sr">항목</span>', j ? 0 : 1]; }), rows, '');
+      }
+      else if (/^- /.test(l)) { out += '<ul>'; while (i < lines.length && /^- /.test(lines[i])) out += '<li>' + esc(lines[i++].slice(2)) + '</li>'; out += '</ul>'; }
+      else { if (l.trim()) out += '<p>' + esc(l) + '</p>'; i++; }
+    }
+    return out;
   }
 
   function months() {

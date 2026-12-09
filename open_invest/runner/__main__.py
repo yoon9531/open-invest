@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import csv
 import fcntl
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -39,6 +40,14 @@ def needed_symbols(spec: StrategySpec) -> list[str] | None:
         if p.get(key):
             syms.append(p[key])
     return sorted(set(syms)) or None
+
+
+def git_commit() -> str:
+    """지금 코드의 커밋(짧은 해시). 알 수 없으면 빈 글자."""
+    try:
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except Exception:
+        return ""
 
 
 def symbol_names(path: Path) -> dict[str, dict]:
@@ -160,8 +169,6 @@ def main() -> None:
         status(store)
         return
     if args.command == "report":
-        import subprocess
-
         from open_invest.runner.report import weekly
 
         if not args.file:
@@ -170,11 +177,7 @@ def main() -> None:
             panel = load_csv_dir(args.data, sorted(set(needed_symbols(spec)) | {"SPY"}))
         except Exception:
             panel = None
-        try:
-            commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=10).stdout.strip()
-        except Exception:
-            commit = ""
-        made = weekly(Store(state), spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, commit)
+        made = weekly(Store(state), spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, git_commit())
         if not made:
             sys.exit("계좌가 아직 없습니다.")
         out = Path(args.file) / f"weekly-{made[0]}.md"  # 그 주 월요일 날짜. 주중에는 같은 파일을 덮어쓴다
@@ -184,6 +187,7 @@ def main() -> None:
         return
     if args.command == "dashboard":
         from open_invest.runner.dashboard import build
+        from open_invest.runner.report import weekly
 
         if not args.file:
             sys.exit("--file 이 필요합니다.")
@@ -201,9 +205,10 @@ def main() -> None:
             series = yahoo.fx_series(fx_dir, [c[0] for c in curve])  # 원화로 본 자산 추이와 하루 손익용
             if series:
                 fx["series"] = series
+        made = weekly(store, spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, git_commit())
         Path(args.file).write_text(
             build(store, spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, fx,
-                  symbol_names(Path(args.universe).parent / "names.csv")), encoding="utf-8")
+                  symbol_names(Path(args.universe).parent / "names.csv"), made[1] if made else None), encoding="utf-8")
         print(f"대시보드를 만들었다: {args.file}")
         return
 
