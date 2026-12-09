@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -499,3 +500,19 @@ def test_weekly_report(tmp_path):
     assert "주의 — 일일 손실 한도 발동 1회, 계획한 위험을 크게 넘는 손실 IEF -2.0R." in text
     assert "SPY(손절가까지 -1.0%)" in text and "가장 큰 포지션 비중: SPY 50.5%" in text
     assert "$" not in text and "₩" not in text  # 금액은 적지 않는다
+
+
+def test_explain_strategy():
+    from open_invest.runner.explain import explain
+    from open_invest.strategy.registry import load_spec
+
+    spec = load_spec("strategies/trend_basket.yaml")
+    dates = pd.bdate_range("2023-01-02", periods=260)
+    close = pd.DataFrame({"SPY": np.linspace(100, 150, 260), "TLT": np.linspace(150, 100, 260)}, index=dates)
+    a = explain(spec, type("P", (), {"close": close})(), str(dates[-1].date()))
+    sig = {x["symbol"]: x for x in a["signals"]}
+    assert sig["SPY"]["on"] and sig["SPY"]["gap"] > 0 and not sig["TLT"]["on"]  # 오르는 자산만 조건 충족
+    assert a["next"] == {"days": (21 - 259 % 21) % 21, "every": 21} and "200일 평균" in a["summary"]
+    text = " ".join(i for s in a["sections"] for i in s["items"])
+    assert "16.3%" in text and "15%" in text and "21거래일" in text  # 숫자는 전략 파일에서 온다
+    assert explain(spec)["signals"] == [] and explain(spec)["next"] is None

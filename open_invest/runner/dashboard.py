@@ -31,7 +31,7 @@ def _rows(store: Store, table: str) -> list[tuple]:
 
 def collect(store: Store, benchmark: dict[str, float] | None = None,
             dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None,
-            names: dict | None = None, weekly: str | None = None) -> dict | None:
+            names: dict | None = None, weekly: str | None = None, about: dict | None = None) -> dict | None:
     """대시보드에 넣을 자료. 계좌가 없으면 None."""
     acct, created = store.get("account"), store.get("created")
     curve = store.equity_curve()
@@ -105,6 +105,7 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
         "dds": [round(x, 5) for x in dds], "bench": bench, "months": months,
         "fx": fx,  # {"date", "rate", "series"(날짜별)}: 원화 표시에 쓰는 원/달러 환율. 없으면 달러로만 보인다
         "positions": positions,
+        "about": about,  # 적용 중인 전략 설명(explain). 없으면 전략 탭을 만들지 않는다
         "weekly": weekly,  # 이번 주 주간 리포트 본문(Markdown). 없으면 탭을 만들지 않는다
         "names": names or {},  # 종목 코드 → {"name", "ko", "why"}
         "losses": losses,
@@ -174,8 +175,8 @@ def _add_krw(curve: list[tuple], fx: dict, initial: float, trades: list[dict], p
 
 def build(store: Store, benchmark: dict[str, float] | None = None,
           dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None,
-          names: dict | None = None, weekly: str | None = None) -> str:
-    data = collect(store, benchmark, dd_warn, dd_halt, panel, fx, names, weekly)
+          names: dict | None = None, weekly: str | None = None, about: dict | None = None) -> str:
+    data = collect(store, benchmark, dd_warn, dd_halt, panel, fx, names, weekly, about)
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     return TEMPLATE.replace("__DATA__", payload)
 
@@ -361,8 +362,10 @@ footer p { margin: 0 0 4px; }
   var D = JSON.parse(document.getElementById('data').textContent), app = document.getElementById('app');
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   if (!D) { app.innerHTML = '<h1>가상 계좌 대시보드</h1><p class="note">계좌가 아직 없습니다. 구동 프로그램을 먼저 실행하세요.</p>'; return; }
-  var CUR = D.fx ? 'KRW' : 'USD';  // 환율이 있으면 원화가 기본. 달러를 골랐던 사람은 달러로 연다
-  try { if (CUR === 'KRW' && localStorage.getItem('oi-currency') === 'USD') CUR = 'USD'; } catch (e) {}
+  // 고른 것(통화, 기간, 막대 단위, 금액 표기)은 이 브라우저에 기억해 둔다
+  function recall(key, allowed, dflt) { try { var v = localStorage.getItem('oi-' + key); return allowed.indexOf(v) >= 0 ? v : dflt; } catch (e) { return dflt; } }
+  function remember(key, v) { try { localStorage.setItem('oi-' + key, v); } catch (e) {} }
+  var CUR = D.fx ? recall('currency', ['KRW', 'USD'], 'KRW') : 'USD';  // 환율이 있으면 원화가 기본
 
   // ---- 숫자 표기 ----
   // 원화는 만원 단위로 줄여 적는다: 100만 이상은 만원까지, 그 아래는 소수 한 자리, 1만 미만은 원
@@ -449,8 +452,11 @@ footer p { margin: 0 0 4px; }
     return out;
   }
   var TABS = [['overview', '개요'], ['risk', '손실·위험'], ['trades', '매매'], ['records', '기록']];
+  if (D.about) TABS.push(['strategy', '전략']);
   if (D.weekly) TABS.push(['weekly', '주간 리포트']);
-  var TAB = 'overview', RANGE = 63, BAR = 'month', EXACT = false;  // BAR: 아래 막대의 단위, EXACT: 큰 숫자를 원 단위까지
+  var TAB = 'overview', RANGE = +recall('range', ['21', '63', '252', '0'], '63');
+  // BAR: 아래 막대의 단위(월별·하루), UNIT: 하루 막대를 수익률로 볼지 손익 금액으로 볼지, EXACT: 큰 숫자를 원 단위까지
+  var BAR = recall('bar', ['month', 'day'], 'month'), UNIT = recall('unit', ['pct', 'amt'], 'pct'), EXACT = recall('exact', ['1', '0'], '0') === '1';
   (function () { var hsh = (location.hash || '').slice(1); if (TABS.some(function (t) { return t[0] === hsh; })) TAB = hsh; })();
   var RANGES = [[21, '1개월'], [63, '3개월'], [252, '1년'], [0, '전체']];
   // 주간 리포트의 한 줄 결론. '주의'나 '조치 필요'면 맨 위에 알린다
@@ -508,6 +514,8 @@ footer p { margin: 0 0 4px; }
       '<div class="chart" id="c1"></div>' +
       '<div class="plothead second"><p class="sublabel" id="c3t"></p><span class="seg small" role="group" aria-label="막대 단위">' +
       [['month', '월별'], ['day', '하루']].map(function (x) { return '<button type="button" data-bar="' + x[0] + '" aria-pressed="' + (BAR === x[0]) + '">' + x[1] + '</button>'; }).join('') +
+      '</span><span class="seg small" id="c3u" role="group" aria-label="하루 막대에 보일 값">' +
+      [['pct', '수익률'], ['amt', '손익 금액']].map(function (x) { return '<button type="button" data-unit="' + x[0] + '" aria-pressed="' + (UNIT === x[0]) + '">' + x[1] + '</button>'; }).join('') +
       '</span></div><div class="chart" id="c3"></div></div>' +
       '<details><summary>표로 보기</summary><h3>최근 20거래일</h3>' + table('최근 20거래일 자산과 하루 손익',
         [['날짜', 1], ['자산'], ['하루 손익'], ['하루 수익률'], ['낙폭']],
@@ -566,13 +574,26 @@ footer p { margin: 0 0 4px; }
     h += panel('trades', b);
 
     // ---- 기록 ----
-    var syms = Object.keys(D.names || {}).filter(function (s) { return info(s).why; });
-    b = (syms.length ? '<h2>담는 종목과 이유</h2><p class="note">전략이 고르는 대상입니다. 각 종목은 오름세일 때만 담고, 아니면 달러 현금으로 둡니다.</p>' +
-      table('담는 종목과 이유', [['종목', 1], ['왜 담는가', 2]], syms.map(function (s) { var x = info(s);
-        return { c: [sym(s), esc(x.why)], d: kv([['정식 이름', esc(x.name)], ['무엇인가', esc(x.ko)]]) }; }), '') : '') +
-      '<h2' + (syms.length ? ' class="gap"' : '') + '>사건 기록</h2><p class="note">한도 경고와 정지, 배당, 전략 버전 변경.</p>' + table('사건 기록', [['날짜', 1], ['사건', 2], ['내용', 1]],
+    b = '<h2>사건 기록</h2><p class="note">한도 경고와 정지, 배당, 전략 버전 변경.</p>' + table('사건 기록', [['날짜', 1], ['사건', 2], ['내용', 1]],
         D.events.slice().reverse().map(function (e) { return [e.date, esc(e.kind), esc(e.detail)]; }), '사건이 없습니다.', 10);
     h += panel('records', b);
+
+    // ---- 전략: 지금 적용 중인 규칙을 글로 ----
+    if (D.about) {
+      var A = D.about, held = {}; D.positions.forEach(function (p) { held[p.symbol] = 1; });
+      b = '<div class="report"><h2>' + esc(D.strategy.name) + ' v' + esc(D.strategy.version) + '</h2><p>' + esc(A.summary) + '</p>';
+      if (A.signals && A.signals.length) {
+        b += '<h3>지금 조건</h3><p class="note">' + D.last_date + ' 종가 기준. ' + (A.next ? (A.next.days ? '다음 점검까지 ' + A.next.days + '거래일 남았습니다.' : '오늘이 점검일입니다. 주문은 다음 거래일 시가에 체결됩니다.') +
+          ' 점검일이 아닌 날에는 조건이 바뀌어도 사고팔지 않습니다.' : '') + '</p>' +
+          table('종목별 지금 조건', [['종목', 1], [(A.ma || 200) + '일 평균 대비'], ['조건', 1], ['보유', 1]], A.signals.map(function (x) {
+            return { c: [sym(x.symbol), pct(x.gap), x.on ? '평균 위 · 담는 조건 충족' : '평균 아래 · 담지 않음', held[x.symbol] ? '보유 중' : '–'], d: kv(about(x.symbol)) }; }), '');
+      }
+      A.sections.forEach(function (sec) { b += '<h3>' + esc(sec.title) + '</h3><ul>' + sec.items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'; });
+      var syms = Object.keys(D.names || {}).filter(function (s) { return info(s).why; });
+      if (syms.length) b += '<h3>종목별로 담는 이유</h3>' + table('담는 종목과 이유', [['종목', 1], ['왜 담는가', 2]], syms.map(function (s) { var x = info(s);
+        return { c: [sym(s), esc(x.why)], d: kv([['정식 이름', esc(x.name)], ['무엇인가', esc(x.ko)]]) }; }), '');
+      h += panel('strategy', b + '</div>');
+    }
     if (D.weekly) h += panel('weekly', '<div class="report">' + md(D.weekly) + '</div>');
 
     h += '<footer><p>만든 시각 ' + D.generated + ' · 마지막 처리일 ' + D.last_date + ' · 가상 체결 결과이며 실제 계좌가 아닙니다. 배당은 근사로 반영합니다.</p>' +
@@ -699,8 +720,17 @@ footer p { margin: 0 0 4px; }
     s1.push({ name: '가상 계좌', short: '계좌', v: rebase(EQ, S.initial), c: 'var(--s1)', w: 2.5 });
     chart(document.getElementById('c1'), dates, s1, { h: 240, hs: 200, ends: true, xaxis: true, zero: true,
       label: '누적 수익률 비교. 가상 계좌와 SPY. 자세한 값은 아래 표로 보기에 있습니다.', fmt: axisPct, tip: function (v) { return pct(v); } });
-    var title = document.getElementById('c3t');
-    if (BAR === 'day') {  // 전 거래일 대비 수익률. 기간은 위 비교선과 같다
+    var title = document.getElementById('c3t'), unit = document.getElementById('c3u');
+    if (unit) unit.hidden = BAR !== 'day';  // 수익률·금액 선택은 하루 단위에서만
+    if (BAR === 'day' && UNIT === 'amt' && title) {  // 전 거래일 대비 손익 금액. 표시 통화의 금액으로 바꿔서 그린다
+      var k = CUR === 'KRW' ? D.fx.rate : 1, prevs = EQ.map(function (v, i) { return i ? EQ[i - 1] : S.initial; });
+      var amt = EQ.map(function (v, i) { return (v - prevs[i]) * k; });
+      title.innerHTML = '하루 손익 <small>전 거래일 대비 금액</small>';
+      chart(document.getElementById('c3'), dates, [{ name: '손익', v: cut(amt) }], { h: 170, hs: 150, bars: true, ends: true, xaxis: true, eps: CUR === 'KRW' ? 0.5 : 0.005, plain: true,
+        label: '하루 손익 금액. 자세한 값은 아래 표로 보기에 있습니다.',
+        fmt: function (t) { return CUR === 'KRW' ? (Math.abs(t) >= 1e4 ? (t / 1e4).toLocaleString('en-US', { maximumFractionDigits: 1 }) + '만' : Math.round(t).toLocaleString('en-US')) : (t < 0 ? '−' : '') + '$' + Math.abs(t).toLocaleString('en-US', { maximumFractionDigits: Math.abs(t) < 10 ? 2 : 0 }); },
+        tip: function (v, i) { return signed(v / k) + ' (' + pct(v / k / prevs[i0 + i]) + ')'; } });
+    } else if (BAR === 'day') {  // 전 거래일 대비 수익률. 기간은 위 비교선과 같다
       var chg = EQ.map(function (v, i) { return v - (i ? EQ[i - 1] : S.initial); }), ret = EQ.map(function (v, i) { return chg[i] / (i ? EQ[i - 1] : S.initial); });
       if (title) title.innerHTML = '하루 수익률 <small>전 거래일 대비</small>';
       chart(document.getElementById('c3'), dates, [{ name: '수익률', v: cut(ret) }], { h: 170, hs: 150, bars: true, ends: true, xaxis: true, eps: 5e-5, plain: true,
@@ -736,20 +766,25 @@ footer p { margin: 0 0 4px; }
       var first = rows[0] && rows[0].querySelector('button'); t.remove(); if (first) first.focus(); return;
     }
     if (t.dataset.tab) return selectTab(t.dataset.tab, t.getAttribute('role') !== 'tab');
-    if (t.hasAttribute('data-exact')) { EXACT = !EXACT; render(); var big = app.querySelector('[data-exact]'); if (big) big.focus(); return; }
+    if (t.hasAttribute('data-exact')) { EXACT = !EXACT; remember('exact', EXACT ? '1' : '0'); render(); var big = app.querySelector('[data-exact]'); if (big) big.focus(); return; }
     if (t.dataset.bar) {
-      BAR = t.dataset.bar;
+      BAR = t.dataset.bar; remember('bar', BAR);
       app.querySelectorAll('button[data-bar]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.bar === BAR); });
       return draw();
     }
+    if (t.dataset.unit) {
+      UNIT = t.dataset.unit; remember('unit', UNIT);
+      app.querySelectorAll('button[data-unit]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.unit === UNIT); });
+      return draw();
+    }
     if (t.dataset.range != null) {
-      RANGE = +t.dataset.range;
+      RANGE = +t.dataset.range; remember('range', String(RANGE));
       app.querySelectorAll('button[data-range]').forEach(function (b) { b.setAttribute('aria-pressed', +b.dataset.range === RANGE); });
       return draw();
     }
     if (t.dataset.cur && t.dataset.cur !== CUR) {
       CUR = t.dataset.cur;
-      try { localStorage.setItem('oi-currency', CUR); } catch (e) {}
+      remember('currency', CUR);
       render();
       var again = app.querySelector('button[data-cur="' + CUR + '"]'); if (again) again.focus();
     }
