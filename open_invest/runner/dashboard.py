@@ -30,7 +30,8 @@ def _rows(store: Store, table: str) -> list[tuple]:
 
 
 def collect(store: Store, benchmark: dict[str, float] | None = None,
-            dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None) -> dict | None:
+            dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None,
+            names: dict[str, str] | None = None) -> dict | None:
     """대시보드에 넣을 자료. 계좌가 없으면 None."""
     acct, created = store.get("account"), store.get("created")
     curve = store.equity_curve()
@@ -88,7 +89,7 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
         "avg": sum(t["pnl"] for t in trades) / len(trades) if trades else 0.0,
     }
     if fx and fx.get("series") and len(fx["series"]) == len(curve):
-        _add_krw([c[0] for c in curve], fx, initial, trades, positions, losses, stats)
+        _add_krw(curve, fx, initial, trades, positions, losses, stats, krw)
     return {
         "krw": krw,
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
@@ -104,6 +105,7 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
         "dds": [round(x, 5) for x in dds], "bench": bench, "months": months,
         "fx": fx,  # {"date", "rate", "series"(날짜별)}: 원화 표시에 쓰는 원/달러 환율. 없으면 달러로만 보인다
         "positions": positions,
+        "names": names or {},  # 종목 코드 → 정식 이름
         "losses": losses,
         "pending": [o for batch in acct["queue"] for o in batch],
         "trades": trades,
@@ -113,14 +115,17 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
     }
 
 
-def _add_krw(dates: list[str], fx: dict, initial: float, trades: list[dict], positions: list[dict],
-             losses: dict, stats: dict) -> None:
-    """매매와 보유 손익을 사고판 날의 환율로 계산한 원화 값으로 붙인다(매수일에 환전, 매도일에 되바꾼다고 본다).
+def _add_krw(curve: list[tuple], fx: dict, initial: float, trades: list[dict], positions: list[dict],
+             losses: dict, stats: dict, krw: dict | None) -> None:
+    """매매와 보유 손익을 사고판 날의 환율로 계산한 원화 값으로 붙인다.
+
+    돈은 시작할 때 모두 달러로 바꿔 둔 것으로 본다. 그래서 환율 손익은 계좌 전체에서 생기고,
+    주식으로 들고 있던 동안의 몫은 그 거래·보유에(fx_krw), 달러 현금으로 있던 동안의 몫은 현금에 돌린다.
 
     달러 손익에는 수수료가 이미 빠져 있으므로 '달러 손익 × 나중 환율 + 매수 금액 × 환율 변화'로 구해 비용을 유지한다.
     손실 여부와 원인 분류는 달러 기준 그대로 둔다.
     """
-    series, last = fx["series"], fx["rate"]
+    series, last, dates = fx["series"], fx["rate"], [c[0] for c in curve]
 
     def rate(day: str) -> float:  # 그날까지의 마지막 환율. 계좌 시작 전이면 첫 환율
         return series[max(0, bisect_right(dates, day) - 1)]
@@ -128,15 +133,28 @@ def _add_krw(dates: list[str], fx: dict, initial: float, trades: list[dict], pos
     for t in trades:
         r0, r1 = rate(t["entry_date"]), rate(t["exit_date"])
         t["entry_krw"], t["exit_krw"] = t["entry"] * r0, t["exit"] * r1
-        t["pnl_krw"] = t["pnl"] * r1 + t["qty"] * t["entry"] * (r1 - r0)
+        t["fx_krw"] = t["qty"] * t["entry"] * (r1 - r0)  # 보유한 동안의 환율 변동분
+        t["pnl_krw"] = t["pnl"] * r1 + t["fx_krw"]
         t["ret_krw"] = t["exit_krw"] / t["entry_krw"] - 1
     for p in positions:
         r0 = rate(p["since"])
         p["entry_krw"] = p["entry"] * r0
+        p["fx_krw"] = p["qty"] * p["entry"] * (last - r0)
         if p["pnl"] is not None:
-            p["pnl_krw"] = p["pnl"] * last + p["qty"] * p["entry"] * (last - r0)
+            p["pnl_krw"] = p["pnl"] * last + p["fx_krw"]
     total = sum(t["pnl_krw"] for t in trades)
     stats["krw"] = {"wins": sum(t["pnl_krw"] > 0 for t in trades), "total": total, "avg": total / len(trades) if trades else 0.0}
+
+    if krw is not None:
+        # 원화 손익 = 가격 변동(그날 달러 손익 × 그날 환율) + 환율 변동(전날 자산 × 환율 변화). 뒤쪽을 주식분과 현금분으로 나눈다
+        price = fx_stock = fx_cash = 0.0
+        eq0, cash0, r0 = initial, initial, series[0]
+        for (_, eq, cash, *_), r in zip(curve, series):
+            price += (eq - eq0) * r
+            fx_cash += cash0 * (r - r0)
+            fx_stock += (eq0 - cash0) * (r - r0)
+            eq0, cash0, r0 = eq, cash, r
+        krw["split"] = {"price": price, "fx_stock": fx_stock, "fx_cash": fx_cash, "total": price + fx_stock + fx_cash}
 
     base = initial * (fx.get("first_rate") or series[0])
     by_trade = {(t["symbol"], t["exit_date"], t["pnl"]): t["pnl_krw"] for t in trades}
@@ -154,8 +172,9 @@ def _add_krw(dates: list[str], fx: dict, initial: float, trades: list[dict], pos
 
 
 def build(store: Store, benchmark: dict[str, float] | None = None,
-          dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None) -> str:
-    data = collect(store, benchmark, dd_warn, dd_halt, panel, fx)
+          dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None,
+          names: dict[str, str] | None = None) -> str:
+    data = collect(store, benchmark, dd_warn, dd_halt, panel, fx, names)
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     return TEMPLATE.replace("__DATA__", payload)
 
@@ -277,6 +296,7 @@ th.t, td.t { text-align: left; }
 th:first-child, td:first-child { padding-left: 0; } th:last-child, td:last-child { padding-right: 0; }
 td.wrap { white-space: normal; min-width: 240px; }
 td b { font-weight: 600; }
+.nm { display: block; color: var(--ink2); font-size: 0.75rem; font-weight: 400; white-space: normal; min-width: 13ch; line-height: 1.35; }
 .empty { color: var(--ink2); padding: 10px 0; border-top: 1px solid var(--line); }
 .tag { display: inline-block; border: 1px solid var(--ink2); border-radius: 6px; padding: 0 7px; margin: 1px 4px 1px 0; font-size: 0.8125rem; color: var(--ink); }
 
@@ -335,6 +355,8 @@ footer p { margin: 0 0 4px; }
   function pnlCell(o) { var k = krwMode() && o.pnl_krw != null, v = k ? o.pnl_krw : o.pnl; return col(v, k ? signedWon(v) : signed(v)); }
   function price(o, key) { return krwMode() && o[key + '_krw'] != null ? won(o[key + '_krw']) : money(o[key]); }
   function retCell(t) { return krwMode() && t.ret_krw != null ? col(t.ret_krw, pct(t.ret_krw)) : col(t.pnl, pct(t.exit / t.entry - 1)); }
+  function sym(s) { var nm = D.names && D.names[s]; return '<b>' + esc(s) + '</b>' + (nm ? '<span class="nm">' + esc(nm) + '</span>' : ''); }
+  function fxCell(o) { return o.fx_krw == null ? '–' : col(o.fx_krw, signedWon(o.fx_krw)); }
   function cls(x) { return x > 0 ? 'up' : x < 0 ? 'down' : ''; }
   function col(x, s) { return '<span class="' + cls(x) + '">' + s + '</span>'; }
   var REASON = { stop: '손절', risk_halt: '낙폭 정지', risk_warn_halve: '낙폭 경고 축소' };
@@ -410,6 +432,11 @@ footer p { margin: 0 0 4px; }
     var rangeBtns = '<span class="seg small" role="group" aria-label="차트 기간">' + RANGES.map(function (r) {
       return '<button type="button" data-range="' + r[0] + '" aria-pressed="' + (RANGE === r[0]) + '">' + r[1] + '</button>'; }).join('') + '</span>';
 
+    var SP = K && D.krw.split;  // 원화 손익을 가격 변동과 환율 변동(주식분, 달러 현금분)으로 나눈 값
+    function cashRow(wide) {  // 보유 표의 달러 현금 줄. 원화로 볼 때 손익 칸은 현금으로 들고 있던 동안의 환율 손익
+      var f = SP ? col(SP.fx_cash, signedWon(SP.fx_cash)) : '–', name = '<b>달러 현금</b>' + (SP ? '<span class="nm">손익은 환율 변동분</span>' : '');
+      return wide ? [name, '–', '–', '–', money(D.cash), f, f, '–', '–'] : [name, '–', money(D.cash), f];
+    }
     // 개요: 자산 추이 + 하루 손익, 옆에 지금 들고 있는 것
     var b = '<div class="cols wide-first"><div><div class="plot"><div class="plothead"><ul class="legend"><li><i style="background:var(--s1)"></i>가상 계좌</li>' +
       (BEN ? '<li><i style="background:var(--s2)"></i>SPY를 시작일에 같은 금액으로 샀을 때</li>' : '') + '</ul>' + rangeBtns + '</div>' +
@@ -420,10 +447,13 @@ footer p { margin: 0 0 4px; }
         D.dates.map(function (d, i) { var p = i ? EQ[i - 1] : initial, ch = EQ[i] - p;
           return [d, money(EQ[i]), col(ch, signed(ch)), col(ch, pct(ch / p)), BEN ? money(BEN[i]) : '–', pct(D.dds[i])]; }).slice(-20).reverse(), '') + '</details></div>' +
       '<div><h2>보유 종목</h2>' + table('현재 보유 종목', [['종목', 1], ['수량'], ['평가액'], ['평가 손익']],
-        D.positions.map(function (p) { return ['<b>' + esc(p.symbol) + '</b>', p.qty, money(p.value), pnlCell(p)]; }),
+        D.positions.map(function (p) { return [sym(p.symbol), p.qty, money(p.value), pnlCell(p)]; }).concat(D.positions.length ? [cashRow(0)] : []),
         '보유 종목이 없습니다. 다음 점검일에 조건이 맞으면 매수 주문이 나갑니다.') +
+      (SP ? '<h3>원화 손익 나눠 보기</h3>' + table('원화 손익 나눠 보기', [['구분', 1], ['금액']], [
+        ['가격 변동', col(SP.price, signedWon(SP.price))], ['환율 변동 · 주식 보유분', col(SP.fx_stock, signedWon(SP.fx_stock))],
+        ['환율 변동 · 달러 현금', col(SP.fx_cash, signedWon(SP.fx_cash))], ['<b>합계</b>', '<b>' + col(SP.total, signedWon(SP.total)) + '</b>']], '') : '') +
       '<h3>다음 거래일 주문</h3>' + table('다음 거래일 주문', [['종목', 1], ['방향', 1], ['수량'], ['사유', 1]],
-        D.pending.map(function (o) { return ['<b>' + esc(o.symbol) + '</b>', side(o.side), o.qty, reason(o.reason)]; }), '대기 중인 주문이 없습니다.') + '</div></div>';
+        D.pending.map(function (o) { return [sym(o.symbol), side(o.side), o.qty, reason(o.reason)]; }), '대기 중인 주문이 없습니다.') + '</div></div>';
     h += panel('overview', b);
 
     // 손실·위험
@@ -436,27 +466,28 @@ footer p { margin: 0 0 4px; }
       if (Ls.summary.length) b += '<h3>원인별 합계</h3>' + table('손실 원인별 합계', [['대표 원인', 1], ['건수'], ['손익'], ['살펴볼 점', 2]], Ls.summary.map(function (x) {
         return ['<b>' + esc(x.cause) + '</b>', x.n, pnlCell(x), esc(x.hint)]; }), '');
       if (Ls.closed.length) b += '<h3>손실 거래</h3>' + table('손실로 끝난 거래', [['종목', 1], ['매도일', 1], ['손익'], ['원금 대비'], ['원인', 2], ['경위', 2]], Ls.closed.map(function (x) {
-        return ['<b>' + esc(x.symbol) + '</b>', x.exit_date, pnlCell(x), pct(krwMode() && x.impact_krw != null ? x.impact_krw : x.impact), tags(x.tags), esc(x.text)]; }), '');
+        return [sym(x.symbol), x.exit_date, pnlCell(x), pct(krwMode() && x.impact_krw != null ? x.impact_krw : x.impact), tags(x.tags), esc(x.text)]; }), '');
       if (Ls.held.length) b += '<h3>평가 손실 중인 보유</h3>' + table('평가 손실 중인 보유', [['종목', 1], ['평가 손익'], ['원인', 2], ['경위', 2]], Ls.held.map(function (x) {
-        return ['<b>' + esc(x.symbol) + '</b>', pnlCell(x), tags(x.tags) || '–', esc(x.text)]; }), '');
+        return [sym(x.symbol), pnlCell(x), tags(x.tags) || '–', esc(x.text)]; }), '');
     }
     h += panel('risk', b);
 
     // 매매
     var ts = D.trade_stats, tk = krwMode() && ts.krw, tw = tk ? ts.krw : ts, sg = tk ? signedWon : signed;
     b = '<h2>보유 상세</h2>' + table('보유 종목 상세',
-      [['종목', 1], ['수량'], ['평균 단가'], ['현재가'], ['평가액'], ['평가 손익'], ['손절가'], ['매수일', 1]],
-      D.positions.map(function (p) { return ['<b>' + esc(p.symbol) + '</b>', p.qty, price(p, 'entry'), money(p.mark), money(p.value),
-        pnlCell(p), p.stop ? money(p.stop) : '–', p.since]; }), '보유 종목이 없습니다.') +
+      [['종목', 1], ['수량'], ['평균 단가'], ['현재가'], ['평가액'], ['평가 손익']].concat(K ? [['그중 환율 손익']] : [], [['손절가'], ['매수일', 1]]),
+      D.positions.map(function (p) { return [sym(p.symbol), p.qty, price(p, 'entry'), money(p.mark), money(p.value),
+        pnlCell(p)].concat(K ? [fxCell(p)] : [], [p.stop ? money(p.stop) : '–', p.since]); })
+        .concat(D.positions.length || SP ? [K ? cashRow(1) : cashRow(1).filter(function (x, i) { return i !== 6; })] : []), '보유 종목이 없습니다.') +
       '<h2 class="gap">매매 로그</h2><p class="note">' +
       (ts.n ? '청산된 거래 ' + ts.n + '건 · 이익 ' + tw.wins + '건(' + (tw.wins / ts.n * 100).toFixed(0) + '%) · 손익 합계 ' + col(tw.total, sg(tw.total)) +
         ' · 건당 평균 ' + col(tw.avg, sg(tw.avg)) : '매수해서 매도까지 끝난 거래가 여기에 쌓입니다.') + '</p>' +
-      table('청산된 거래', [['종목', 1], ['매수일', 1], ['매도일', 1], ['수량'], ['매수가'], ['매도가'], ['손익'], ['수익률'], ['사유', 1]],
-        D.trades.slice().reverse().map(function (t) { return ['<b>' + esc(t.symbol) + '</b>', t.entry_date, t.exit_date, t.qty, price(t, 'entry'), price(t, 'exit'),
-          pnlCell(t), retCell(t), reason(t.reason)]; }), '아직 청산된 거래가 없습니다.') +
+      table('청산된 거래', [['종목', 1], ['매수일', 1], ['매도일', 1], ['수량'], ['매수가'], ['매도가'], ['손익']].concat(K ? [['그중 환율 손익']] : [], [['수익률'], ['사유', 1]]),
+        D.trades.slice().reverse().map(function (t) { return [sym(t.symbol), t.entry_date, t.exit_date, t.qty, price(t, 'entry'), price(t, 'exit'),
+          pnlCell(t)].concat(K ? [fxCell(t)] : [], [retCell(t), reason(t.reason)]); }), '아직 청산된 거래가 없습니다.') +
       '<h2 class="gap">주문 기록</h2><p class="note">판단한 날 기준. 체결은 다음 거래일 시가입니다.</p>' +
       table('주문 기록', [['판단일', 1], ['종목', 1], ['방향', 1], ['수량'], ['사유', 1]],
-        D.orders.slice().reverse().map(function (o) { return [o.date, '<b>' + esc(o.symbol) + '</b>', side(o.side), o.qty, reason(o.reason)]; }), '주문이 아직 없습니다.');
+        D.orders.slice().reverse().map(function (o) { return [o.date, sym(o.symbol), side(o.side), o.qty, reason(o.reason)]; }), '주문이 아직 없습니다.');
     h += panel('trades', b);
 
     // 기록
@@ -466,7 +497,7 @@ footer p { margin: 0 0 4px; }
     h += panel('records', b);
 
     h += '<footer><p>만든 시각 ' + D.generated + ' · 마지막 처리일 ' + D.last_date + ' · 가상 체결 결과이며 실제 계좌가 아닙니다. 배당은 근사로 반영합니다.</p>' +
-      (D.fx ? '<p>원화로 볼 때 수익률, 자산 추이, 하루 손익은 그날 환율로, 매매 손익과 보유 평가 손익은 사고판 날의 환율로 계산합니다(환전 수수료 제외). 현재가, 평가액, 현금은 ' + D.fx.date + ' 환율(1달러 = ' +
+      (D.fx ? '<p>원화로 볼 때 수익률, 자산 추이, 하루 손익은 그날 환율로, 매매 손익과 보유 평가 손익은 사고판 날의 환율로 계산합니다. 돈은 시작할 때 모두 달러로 바꿔 둔 것으로 보며, 환율 손익은 주식으로 들고 있던 동안의 몫과 달러 현금으로 있던 동안의 몫으로 나눕니다(환전 수수료 제외). 현재가, 평가액, 현금은 ' + D.fx.date + ' 환율(1달러 = ' +
         D.fx.rate.toLocaleString('en-US', { maximumFractionDigits: 2 }) + '원)을 곱한 값입니다.</p>' : '') + '</footer>';
     app.innerHTML = h;
     draw();

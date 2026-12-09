@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import fcntl
 import sys
 import time
@@ -37,6 +38,14 @@ def needed_symbols(spec: StrategySpec) -> list[str] | None:
         if p.get(key):
             syms.append(p[key])
     return sorted(set(syms)) or None
+
+
+def symbol_names(path: Path) -> dict[str, str]:
+    """종목 코드 → 정식 이름(universe/names.csv). 파일이 없으면 빈 사전."""
+    if not path.exists():
+        return {}
+    with open(path, newline="", encoding="utf-8") as f:
+        return {r["symbol"]: r["name"] for r in csv.DictReader(f)}
 
 
 def spy_index(data: str) -> dict[str, float] | None:
@@ -169,7 +178,8 @@ def main() -> None:
             if series:
                 fx["series"] = series
         Path(args.file).write_text(
-            build(store, spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, fx), encoding="utf-8")
+            build(store, spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, fx,
+                  symbol_names(Path(args.universe).parent / "names.csv")), encoding="utf-8")
         print(f"대시보드를 만들었다: {args.file}")
         return
 

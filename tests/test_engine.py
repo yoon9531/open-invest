@@ -421,6 +421,11 @@ def test_dashboard_builds(tmp_path):
     assert abs(pos["pnl_krw"] - 5 * (110 * 1100 - 100 * 1300)) < 1e-6 and pos["pnl"] > 0 > pos["pnl_krw"]  # 달러 이익, 원화 손실
     assert k["trade_stats"]["krw"]["wins"] == 0 and abs(k["losses"]["total_krw"] - tr["pnl_krw"]) < 1e-6
     assert abs(k["losses"]["closed"][0]["impact_krw"] - tr["pnl_krw"] / (1000 * 1300)) < 1e-9
+    sp = k["krw"]["split"]  # 가격 변동 + 환율 변동(주식분, 현금분) = 원화 손익 전체. 첫날 전액 현금 1000달러, 환율 1300 → 1100
+    assert abs(sp["total"] - (950 * 1100 - 1000 * 1300)) < 1e-6 and abs(sp["price"] + 50 * 1100) < 1e-6
+    assert abs(sp["fx_cash"] + 1000 * 200) < 1e-6 and sp["fx_stock"] == 0.0
+    assert abs(tr["fx_krw"] - 2 * 50 * (1100 - 1300)) < 1e-6 and abs(pos["fx_krw"] - 5 * 100 * (1100 - 1300)) < 1e-6
+    assert collect(st, names={"SPY": "SPDR S&P 500 ETF Trust"})["names"]["SPY"].startswith("SPDR") and "SPDR Gold" in build(st, names={"GLD": "SPDR Gold Shares"})
     assert "pnl_krw" not in d["trades"][0] and "krw" not in d["trade_stats"]  # 날짜별 환율이 없으면 붙이지 않는다
 
 
