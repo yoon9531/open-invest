@@ -241,6 +241,9 @@ h1 { font-size: 1.125rem; font-weight: 700; margin: 0; }
 .now .big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; margin: 2px 0 4px; }
 .now .v { font-size: 3.5rem; font-weight: 700; line-height: 1.1; letter-spacing: -0.03em; white-space: nowrap; }
 .now .r { font-size: 2rem; font-weight: 700; white-space: nowrap; }
+.vb { font-family: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.now .vb[aria-pressed="true"] { font-size: 2.75rem; }
+.plothead.second { margin-top: 14px; }
 .now .n { color: var(--ink); }
 .now .n2 { color: var(--ink2); font-size: 0.8125rem; margin-top: 2px; }
 .alert { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; margin-bottom: 12px; background: var(--surface); border: 1px solid var(--ink2); border-left-width: 5px; border-radius: 10px; }
@@ -338,6 +341,7 @@ footer p { margin: 0 0 4px; }
   .now { padding: 16px 16px 14px; }
   .now .v { font-size: 2.5rem; }
   .now .r { font-size: 1.5rem; }
+  .now .vb[aria-pressed="true"] { font-size: 1.9rem; }
   .more, .xb { min-height: 44px; }
   .tabs button { padding: 0 12px; }
   .seg.small button { min-height: 44px; }
@@ -345,7 +349,7 @@ footer p { margin: 0 0 4px; }
   .facts > div { padding: 8px 16px 10px; }
   .plot { padding: 12px 10px 8px; }
 }
-@media (max-width: 360px) { .now .v { font-size: 2.125rem; } .now .r { font-size: 1.25rem; } }
+@media (max-width: 360px) { .now .v { font-size: 2.125rem; } .now .r { font-size: 1.25rem; } .now .vb[aria-pressed="true"] { font-size: 1.6rem; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -376,11 +380,15 @@ footer p { margin: 0 0 4px; }
     return (x < 0 ? '−' : '') + '$' + Math.abs(Number(x)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
   function signed(x) { return x == null ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + money(Math.abs(x)); }
-  function pct(x, d) { return x == null ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x * 100).toFixed(d == null ? 2 : d) + '%'; }
+  function pct(x, d) {  // 반올림한 뒤에 부호를 정한다. 0으로 보이는 값에 −가 붙지 않게
+    if (x == null) return '–';
+    d = d == null ? 2 : d; var v = +(x * 100).toFixed(d);
+    return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d) + '%';
+  }
   function pp(x) { return x == null ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x * 100).toFixed(2) + '%p'; }
   function axisPct(t) { var v = t * 100; return (Math.abs(v - Math.round(v)) > 1e-6 ? v.toFixed(1) : v.toFixed(0)) + '%'; }
   // 빨강(오름)·파랑(내림)은 손익 숫자에만 쓴다
-  function cls(x) { return x > 0 ? 'up' : x < 0 ? 'down' : ''; }
+  function cls(x) { return x > 5e-5 ? 'up' : x < -5e-5 ? 'down' : ''; }  // 0.00%로 보이는 값에는 색을 입히지 않는다
   function col(x, s) { return '<span class="' + cls(x) + '">' + s + '</span>'; }
   // 원화로 볼 때 매매·보유 손익과 매수가·매도가는 사고판 날의 환율로 계산한 값(_krw)을 쓴다
   var FXS = D.fx && D.fx.series;
@@ -430,7 +438,7 @@ footer p { margin: 0 0 4px; }
     return vals.map(function (v, i) { return v == null ? null : v * FXS[i] / D.fx.rate; });
   }
   function shown() {
-    var K = krwMode(), EQ = seriesIn(D.eq), initial = K ? D.initial * D.fx.first_rate / D.fx.rate : D.initial;
+    var K = krwMode(), EQ = seriesIn(D.eq), initial = K ? D.initial * FXS[0] / D.fx.rate : D.initial;  // 첫날 자산과 같은 환율로 맞춘다
     return { K: K, EQ: EQ, BEN: D.bench ? seriesIn(D.bench) : null, initial: initial };
   }
   function monthly(EQ, initial) {  // [['25.06', 수익률], …] 달의 마지막 거래일 자산끼리 비교
@@ -442,7 +450,7 @@ footer p { margin: 0 0 4px; }
   }
   var TABS = [['overview', '개요'], ['risk', '손실·위험'], ['trades', '매매'], ['records', '기록']];
   if (D.weekly) TABS.push(['weekly', '주간 리포트']);
-  var TAB = 'overview', RANGE = 63;
+  var TAB = 'overview', RANGE = 63, BAR = 'month', EXACT = false;  // BAR: 아래 막대의 단위, EXACT: 큰 숫자를 원 단위까지
   (function () { var hsh = (location.hash || '').slice(1); if (TABS.some(function (t) { return t[0] === hsh; })) TAB = hsh; })();
   var RANGES = [[21, '1개월'], [63, '3개월'], [252, '1년'], [0, '전체']];
   // 주간 리포트의 한 줄 결론. '주의'나 '조치 필요'면 맨 위에 알린다
@@ -466,8 +474,9 @@ footer p { margin: 0 0 4px; }
 
     // 요약: 큰 숫자는 현재 금액과 누적 수익률 하나뿐
     var word = totRet > 0 ? '상승 ' : totRet < 0 ? '하락 ' : '';
-    h += '<div class="lead"><div class="now"><div class="k">현재 금액 <small>' + D.last_date + ' 마감 · ' + basis + '</small></div>' +
-      '<div class="big"><span class="v">' + money(D.equity) + '</span><span class="r ' + cls(totRet) + '">' + (totRet > 0 ? TRI_UP : totRet < 0 ? TRI_DN : '') +
+    h += '<div class="lead"><div class="now"><div class="k">현재 금액 <small>' + D.last_date + ' 마감 · ' + basis + (CUR === 'KRW' ? ' · 금액을 누르면 원 단위까지' : '') + '</small></div>' +
+      '<div class="big">' + (CUR === 'KRW' ? '<button type="button" class="v vb" data-exact aria-pressed="' + EXACT + '" title="' + (EXACT ? '만원 단위로 보기' : '정확한 금액 보기') + '">' +
+        (EXACT ? Math.round(D.equity * D.fx.rate).toLocaleString('en-US') + '원' : money(D.equity)) + '</button>' : '<span class="v">' + money(D.equity) + '</span>') + '<span class="r ' + cls(totRet) + '">' + (totRet > 0 ? TRI_UP : totRet < 0 ? TRI_DN : '') +
       '<span class="sr">누적 ' + word + '</span>' + Math.abs(totRet * 100).toFixed(2) + '%</span></div>' +
       '<div class="n">금일 ' + col(dayRet, pct(dayRet)) + ' (' + col(dayPnl, signed(dayPnl)) + ') · 원금 ' + money(initial) + '</div>' +
       (D.krw ? '<div class="n2">' + (K ? '달러 기준 누적 ' + pct(D.ret) : '원화 기준 누적 ' + pct(D.krw.ret)) + ' · 환율 효과 ' + pct(D.krw.fx_ret) + '</div>' : '') + '</div>';
@@ -497,7 +506,9 @@ footer p { margin: 0 0 4px; }
     var mo = monthly(EQ, initial);
     var b = '<div class="cols wide-first"><div><div class="plot"><div class="plothead"><p class="sublabel">누적 수익률 <small>고른 기간의 시작을 0%로 맞춤 · ' + basis + '</small></p>' + rangeBtns + '</div>' +
       '<div class="chart" id="c1"></div>' +
-      '<p class="sublabel">월별 수익률</p><div class="chart" id="c3"></div></div>' +
+      '<div class="plothead second"><p class="sublabel" id="c3t"></p><span class="seg small" role="group" aria-label="막대 단위">' +
+      [['month', '월별'], ['day', '하루']].map(function (x) { return '<button type="button" data-bar="' + x[0] + '" aria-pressed="' + (BAR === x[0]) + '">' + x[1] + '</button>'; }).join('') +
+      '</span></div><div class="chart" id="c3"></div></div>' +
       '<details><summary>표로 보기</summary><h3>최근 20거래일</h3>' + table('최근 20거래일 자산과 하루 손익',
         [['날짜', 1], ['자산'], ['하루 손익'], ['하루 수익률'], ['낙폭']],
         D.dates.map(function (d, i) { var p = i ? EQ[i - 1] : initial, ch = EQ[i] - p;
@@ -632,11 +643,11 @@ footer p { margin: 0 0 4px; }
     var ends = [];
     series.forEach(function (se) {
       if (opt.bars) {
-        var bw = Math.max(1, Math.min(34, slot - (slot > 8 ? 6 : slot > 3 ? 1 : 0))), y0 = Y(0), direct = slot >= 40;
+        var bw = Math.max(1, Math.min(34, slot - (slot > 8 ? 6 : slot > 3 ? 1 : 0))), y0 = Y(0), direct = slot >= 40 && !opt.plain;
         se.v.forEach(function (v, i) {
           if (v == null) return;
           var y = Y(v), top = Math.min(y, y0), hh = Math.max(1, Math.abs(y - y0)), r = Math.min(3, bw / 2, hh);
-          if (v !== 0) s += '<rect x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hh.toFixed(1) + '" rx="' + (bw > 4 ? r : 0) + '" fill="var(--' + (v > 0 ? 'up' : 'down') + ')"/>';
+          if (Math.abs(v) >= (opt.eps || 0) && v !== 0) s += '<rect x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hh.toFixed(1) + '" rx="' + (bw > 4 ? r : 0) + '" fill="var(--' + (v > 0 ? 'up' : 'down') + ')"/>';
           if (direct) s += '<text class="val" x="' + X(i) + '" y="' + (v >= 0 ? top - 5 : top + hh + 13) + '" text-anchor="middle">' + opt.tip(v, i) + '</text>';
         });
         return;
@@ -688,9 +699,18 @@ footer p { margin: 0 0 4px; }
     s1.push({ name: '가상 계좌', short: '계좌', v: rebase(EQ, S.initial), c: 'var(--s1)', w: 2.5 });
     chart(document.getElementById('c1'), dates, s1, { h: 240, hs: 200, ends: true, xaxis: true, zero: true,
       label: '누적 수익률 비교. 가상 계좌와 SPY. 자세한 값은 아래 표로 보기에 있습니다.', fmt: axisPct, tip: function (v) { return pct(v); } });
-    var mo = monthly(EQ, S.initial).slice(-24);
-    chart(document.getElementById('c3'), mo.map(function (m) { return m[0]; }), [{ name: '수익률', v: mo.map(function (m) { return m[1]; }) }],
-      { h: 170, hs: 150, bars: true, ends: true, xaxis: true, label: '월별 수익률. 자세한 값은 아래 표로 보기에 있습니다.', fmt: axisPct, tip: function (v) { return pct(v, 1); } });
+    var title = document.getElementById('c3t');
+    if (BAR === 'day') {  // 전 거래일 대비 수익률. 기간은 위 비교선과 같다
+      var chg = EQ.map(function (v, i) { return v - (i ? EQ[i - 1] : S.initial); }), ret = EQ.map(function (v, i) { return chg[i] / (i ? EQ[i - 1] : S.initial); });
+      if (title) title.innerHTML = '하루 수익률 <small>전 거래일 대비</small>';
+      chart(document.getElementById('c3'), dates, [{ name: '수익률', v: cut(ret) }], { h: 170, hs: 150, bars: true, ends: true, xaxis: true, eps: 5e-5, plain: true,
+        label: '하루 수익률. 자세한 값은 아래 표로 보기에 있습니다.', fmt: axisPct, tip: function (v, i) { return pct(v) + ' (' + signed(chg[i0 + i]) + ')'; } });
+    } else {
+      var mo = monthly(EQ, S.initial).slice(-24);
+      if (title) title.textContent = '월별 수익률';
+      chart(document.getElementById('c3'), mo.map(function (m) { return m[0]; }), [{ name: '수익률', v: mo.map(function (m) { return m[1]; }) }],
+        { h: 170, hs: 150, bars: true, ends: true, xaxis: true, eps: 5e-4, label: '월별 수익률. 자세한 값은 아래 표로 보기에 있습니다.', fmt: axisPct, tip: function (v) { return pct(v, 1); } });
+    }
     chart(document.getElementById('c2'), dates, [{ name: '낙폭', v: cut(D.dds), c: 'var(--s1)', area: true, base: 0, w: 2 }], { h: 220, hs: 180, xaxis: true, zeroTop: true,
       label: '고점 대비 낙폭', fmt: axisPct, tip: function (v) { return pct(v); },
       lines: [{ v: -D.dd_warn, c: 'var(--warn)', t: '경고 −' + (D.dd_warn * 100) + '%' }, { v: -D.dd_halt, c: 'var(--ink)', t: '정지 −' + (D.dd_halt * 100) + '%' }] });
@@ -716,6 +736,12 @@ footer p { margin: 0 0 4px; }
       var first = rows[0] && rows[0].querySelector('button'); t.remove(); if (first) first.focus(); return;
     }
     if (t.dataset.tab) return selectTab(t.dataset.tab, t.getAttribute('role') !== 'tab');
+    if (t.hasAttribute('data-exact')) { EXACT = !EXACT; render(); var big = app.querySelector('[data-exact]'); if (big) big.focus(); return; }
+    if (t.dataset.bar) {
+      BAR = t.dataset.bar;
+      app.querySelectorAll('button[data-bar]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.bar === BAR); });
+      return draw();
+    }
     if (t.dataset.range != null) {
       RANGE = +t.dataset.range;
       app.querySelectorAll('button[data-range]').forEach(function (b) { b.setAttribute('aria-pressed', +b.dataset.range === RANGE); });
