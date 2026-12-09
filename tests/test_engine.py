@@ -395,6 +395,7 @@ def test_dashboard_builds(tmp_path):
     st.set("strategy", {"name": "t", "version": 1})
     st.commit_day("2024-01-30", {"cash": 1000.0, "positions": {}, "queue": [], "guard": guard}, 1000.0, 1000.0, 0.0, "normal", [], [], [])
     assert collect(st)["trades"] == [] and "__DATA__" not in build(st)  # 거래가 없는 새 계좌
+    assert collect(st)["day_ret"] == 0.0 and collect(st)["day_pnl"] == 0.0  # 첫날은 원금과 비교
     acct = {"cash": 400.0, "guard": guard, "queue": [[{"symbol": "QQQ", "side": "buy", "qty": 1, "reason": "trend", "stop": 0.0}]],
             "positions": {"SPY": {"qty": 5, "entry_price": 100.0, "entry_date": "2024-01-31T00:00:00", "stop": 85.0}}}
     st.set("last_marks", {"SPY": 110.0})
@@ -404,6 +405,7 @@ def test_dashboard_builds(tmp_path):
     d = collect(st, {"2024-01-30": 400.0, "2024-02-01": 440.0})
     assert abs(d["ret"] + 0.05) < 1e-9 and abs(d["max_dd"] + 0.05) < 1e-9 and d["bench"] == [1000.0, 1100.0]
     assert [m[0] for m in d["months"]] == ["2024-01", "2024-02"] and abs(d["months"][1][1] + 0.05) < 1e-9
+    assert abs(d["day_ret"] + 0.05) < 1e-9 and d["day_pnl"] == -50.0 and d["prev_equity"] == 1000.0
     assert d["positions"][0]["pnl"] == 50.0 and d["trade_stats"] == {"n": 1, "wins": 0, "total": -10.0, "avg": -10.0}
     html = build(st)
     assert "IEF" in html and "QQQ" in html and "<!DOCTYPE html>" in html

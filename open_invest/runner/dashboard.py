@@ -70,11 +70,13 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
         t["entry_date"], t["exit_date"] = str(t["entry_date"])[:10], str(t["exit_date"])[:10]
     wins = [t for t in trades if t["pnl"] > 0]
     equity = curve[-1][1]
+    prev_equity = curve[-2][1] if len(curve) > 1 else initial  # 첫날은 원금과 비교한다
     return {
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "strategy": store.get("strategy"),
         "first_date": created["first_date"], "last_date": curve[-1][0], "initial": initial,
         "equity": equity, "cash": acct["cash"], "exposure": curve[-1][3],
+        "prev_equity": prev_equity, "day_pnl": equity - prev_equity, "day_ret": equity / prev_equity - 1,
         "ret": equity / initial - 1, "dd": dds[-1], "max_dd": min(dds),
         "bench_ret": (bench[-1] / initial - 1) if bench and bench[-1] else None,
         "state": acct["guard"]["state"], "warn_count": acct["guard"]["warn_count"],
@@ -146,6 +148,11 @@ h2 { font-size: 15px; margin: 0 0 10px; }
 .tile .k { color: var(--ink2); font-size: 12px; }
 .tile .v { font-size: 22px; font-weight: 650; line-height: 1.25; }
 .tile .n { color: var(--ink2); font-size: 12px; }
+.hero { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px 32px; align-items: center; min-height: 260px; padding: 28px 32px; }
+.hero .k { color: var(--ink2); font-size: 15px; font-weight: 600; }
+.hero .v { font-size: clamp(40px, 8.5vw, 84px); font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; white-space: nowrap; }
+.hero .n { color: var(--ink2); font-size: 15px; margin-top: 6px; }
+.hero .arrow { font-size: 0.5em; vertical-align: 0.25em; margin-right: 0.15em; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 13px; font-weight: 600; }
 .pill i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
@@ -192,8 +199,14 @@ footer { color: var(--ink2); font-size: 12px; }
   h += '<header><h1>가상 계좌 대시보드</h1><span class="sub">전략 ' + esc(D.strategy.name) + ' v' + esc(D.strategy.version) +
     ' · 시작 ' + D.first_date + ' · 마지막 처리일 ' + D.last_date + ' · 실제 주문 없음(가상 체결)</span></header>';
 
+  var arrow = D.day_ret > 0 ? '<span class="arrow">▲</span>' : D.day_ret < 0 ? '<span class="arrow">▼</span>' : '';
+  h += '<section class="card hero"><div><div class="k">현재 금액</div><div class="v">' + money(D.equity) + '</div>' +
+    '<div class="n">원금 ' + money(D.initial) + ' · 누적 <span class="' + cls(D.ret) + '">' + pct(D.ret) + '</span></div></div>' +
+    '<div><div class="k">금일 수익률 <span style="font-weight:400">(' + D.last_date + ' 마감 기준)</span></div>' +
+    '<div class="v ' + cls(D.day_ret) + '">' + arrow + pct(D.day_ret).replace(/^[+-]/, '') + '</div>' +
+    '<div class="n"><span class="' + cls(D.day_pnl) + '">' + signed(D.day_pnl) + '</span> · 전 거래일 ' + money(D.prev_equity) + '</div></div></section>';
+
   h += '<section class="tiles">' +
-    tile('자산', money(D.equity), '원금 ' + money(D.initial)) +
     tile('누적 수익률', '<span class="' + cls(D.ret) + '">' + pct(D.ret) + '</span>', D.bench_ret == null ? '' : '같은 기간 SPY ' + pct(D.bench_ret)) +
     tile('고점 대비 낙폭', pct(D.dd), '최대 ' + pct(D.max_dd) + ' · 정지선 −' + (D.dd_halt * 100) + '%') +
     tile('주식 비중', (D.exposure * 100).toFixed(0) + '%', '현금 ' + money(D.cash)) +
