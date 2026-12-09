@@ -41,11 +41,11 @@ def needed_symbols(spec: StrategySpec) -> list[str] | None:
 
 
 def symbol_names(path: Path) -> dict[str, str]:
-    """종목 코드 → 정식 이름(universe/names.csv). 파일이 없으면 빈 사전."""
+    """종목 코드 → "정식 이름 · 한글 설명"(universe/names.csv). 파일이 없으면 빈 사전."""
     if not path.exists():
         return {}
     with open(path, newline="", encoding="utf-8") as f:
-        return {r["symbol"]: r["name"] for r in csv.DictReader(f)}
+        return {r["symbol"]: " · ".join(x for x in (r["name"], r.get("ko")) if x) for r in csv.DictReader(f)}
 
 
 def spy_index(data: str) -> dict[str, float] | None:
