@@ -160,7 +160,11 @@ def main() -> None:
         except Exception:
             panel = None
         store = Store(state)
-        fx = yahoo.latest_fx(Path(args.data).parent / "fx", store.get("last_date"))
+        fx_dir, curve = Path(args.data).parent / "fx", store.equity_curve()
+        fx = yahoo.latest_fx(fx_dir, store.get("last_date"))
+        if fx and curve:  # 원화 기준 수익률에 쓰는 시작일과 전 거래일의 환율
+            first, prev = yahoo.latest_fx(fx_dir, curve[0][0]), yahoo.latest_fx(fx_dir, curve[-2][0] if len(curve) > 1 else curve[0][0])
+            fx["first_rate"], fx["prev_rate"] = (first or fx)["rate"], (prev or fx)["rate"]
         Path(args.file).write_text(
             build(store, spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, fx), encoding="utf-8")
         print(f"대시보드를 만들었다: {args.file}")

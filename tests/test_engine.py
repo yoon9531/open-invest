@@ -408,6 +408,9 @@ def test_dashboard_builds(tmp_path):
     assert abs(d["day_ret"] + 0.05) < 1e-9 and d["day_pnl"] == -50.0 and d["prev_equity"] == 1000.0
     assert d["positions"][0]["pnl"] == 50.0 and d["trade_stats"] == {"n": 1, "wins": 0, "total": -10.0, "avg": -10.0}
     assert collect(st)["fx"] is None and collect(st, fx={"date": "2024-02-01", "rate": 1300.0})["fx"]["rate"] == 1300.0
+    k = collect(st, fx={"date": "2024-02-01", "rate": 1365.0, "first_rate": 1300.0, "prev_rate": 1300.0})["krw"]
+    assert abs(k["ret"] - (950 * 1365 / (1000 * 1300) - 1)) < 1e-9 and abs(k["fx_ret"] - 0.05) < 1e-9
+    assert abs(k["day_ret"] - k["ret"]) < 1e-9 and collect(st)["krw"] is None
     html = build(st)
     assert "IEF" in html and "QQQ" in html and "<!DOCTYPE html>" in html
 
