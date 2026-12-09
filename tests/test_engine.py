@@ -413,6 +413,15 @@ def test_dashboard_builds(tmp_path):
     assert abs(k["day_ret"] - k["ret"]) < 1e-9 and collect(st)["krw"] is None
     html = build(st)
     assert "IEF" in html and "QQQ" in html and "<!DOCTYPE html>" in html
+    # 매매와 보유 손익의 원화 값은 사고판 날의 환율로 계산한다
+    fx = {"date": "2024-02-01", "rate": 1100.0, "first_rate": 1300.0, "prev_rate": 1300.0, "series": [1300.0, 1100.0]}
+    k = collect(st, fx=fx)
+    tr, pos = k["trades"][0], k["positions"][0]  # IEF: 50달러(1300원)에 사서 45달러(1100원)에 2주 매도
+    assert abs(tr["pnl_krw"] - 2 * (45 * 1100 - 50 * 1300)) < 1e-6 and abs(tr["ret_krw"] - (45 * 1100 / (50 * 1300) - 1)) < 1e-9
+    assert abs(pos["pnl_krw"] - 5 * (110 * 1100 - 100 * 1300)) < 1e-6 and pos["pnl"] > 0 > pos["pnl_krw"]  # 달러 이익, 원화 손실
+    assert k["trade_stats"]["krw"]["wins"] == 0 and abs(k["losses"]["total_krw"] - tr["pnl_krw"]) < 1e-6
+    assert abs(k["losses"]["closed"][0]["impact_krw"] - tr["pnl_krw"] / (1000 * 1300)) < 1e-9
+    assert "pnl_krw" not in d["trades"][0] and "krw" not in d["trade_stats"]  # 날짜별 환율이 없으면 붙이지 않는다
 
 
 def test_loss_diagnosis_tags():

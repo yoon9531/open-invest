@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+from bisect import bisect_right
 from datetime import datetime, timezone
 
 from open_invest.runner.diagnosis import diagnose
@@ -81,6 +82,13 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
             "day_ret": (equity * fx["rate"]) / (prev_equity * fx["prev_rate"]) - 1,
             "fx_ret": fx_ret, "fx_day_ret": fx_day,
         }
+    losses = diagnose(trades, positions, curve[-1][0], initial, panel)
+    stats = {
+        "n": len(trades), "wins": len(wins), "total": sum(t["pnl"] for t in trades),
+        "avg": sum(t["pnl"] for t in trades) / len(trades) if trades else 0.0,
+    }
+    if fx and fx.get("series") and len(fx["series"]) == len(curve):
+        _add_krw([c[0] for c in curve], fx, initial, trades, positions, losses, stats)
     return {
         "krw": krw,
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
@@ -96,16 +104,53 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
         "dds": [round(x, 5) for x in dds], "bench": bench, "months": months,
         "fx": fx,  # {"date", "rate", "series"(날짜별)}: 원화 표시에 쓰는 원/달러 환율. 없으면 달러로만 보인다
         "positions": positions,
-        "losses": diagnose(trades, positions, curve[-1][0], initial, panel),
+        "losses": losses,
         "pending": [o for batch in acct["queue"] for o in batch],
         "trades": trades,
-        "trade_stats": {
-            "n": len(trades), "wins": len(wins), "total": sum(t["pnl"] for t in trades),
-            "avg": sum(t["pnl"] for t in trades) / len(trades) if trades else 0.0,
-        },
+        "trade_stats": stats,
         "orders": [dict(zip(("date", "symbol", "side", "qty", "reason", "stop"), r[1:])) for r in _rows(store, "orders")],
         "events": [{"date": r[1], "kind": EVENT_NAMES.get(r[2], r[2]), "detail": r[3]} for r in _rows(store, "events")],
     }
+
+
+def _add_krw(dates: list[str], fx: dict, initial: float, trades: list[dict], positions: list[dict],
+             losses: dict, stats: dict) -> None:
+    """매매와 보유 손익을 사고판 날의 환율로 계산한 원화 값으로 붙인다(매수일에 환전, 매도일에 되바꾼다고 본다).
+
+    달러 손익에는 수수료가 이미 빠져 있으므로 '달러 손익 × 나중 환율 + 매수 금액 × 환율 변화'로 구해 비용을 유지한다.
+    손실 여부와 원인 분류는 달러 기준 그대로 둔다.
+    """
+    series, last = fx["series"], fx["rate"]
+
+    def rate(day: str) -> float:  # 그날까지의 마지막 환율. 계좌 시작 전이면 첫 환율
+        return series[max(0, bisect_right(dates, day) - 1)]
+
+    for t in trades:
+        r0, r1 = rate(t["entry_date"]), rate(t["exit_date"])
+        t["entry_krw"], t["exit_krw"] = t["entry"] * r0, t["exit"] * r1
+        t["pnl_krw"] = t["pnl"] * r1 + t["qty"] * t["entry"] * (r1 - r0)
+        t["ret_krw"] = t["exit_krw"] / t["entry_krw"] - 1
+    for p in positions:
+        r0 = rate(p["since"])
+        p["entry_krw"] = p["entry"] * r0
+        if p["pnl"] is not None:
+            p["pnl_krw"] = p["pnl"] * last + p["qty"] * p["entry"] * (last - r0)
+    total = sum(t["pnl_krw"] for t in trades)
+    stats["krw"] = {"wins": sum(t["pnl_krw"] > 0 for t in trades), "total": total, "avg": total / len(trades) if trades else 0.0}
+
+    base = initial * (fx.get("first_rate") or series[0])
+    by_trade = {(t["symbol"], t["exit_date"], t["pnl"]): t["pnl_krw"] for t in trades}
+    by_cause: dict[str, float] = {}
+    for x in losses["closed"]:
+        x["pnl_krw"] = by_trade[(x["symbol"], x["exit_date"], x["pnl"])]
+        x["impact_krw"] = x["pnl_krw"] / base
+        by_cause[x["primary"]] = by_cause.get(x["primary"], 0.0) + x["pnl_krw"]
+    held = {p["symbol"]: p.get("pnl_krw") for p in positions}
+    for x in losses["held"]:
+        x["pnl_krw"] = held[x["symbol"]]
+    for x in losses["summary"]:
+        x["pnl_krw"] = by_cause[x["cause"]]
+    losses["total_krw"] = sum(by_cause.values())
 
 
 def build(store: Store, benchmark: dict[str, float] | None = None,
@@ -284,6 +329,12 @@ footer p { margin: 0 0 4px; }
   }
   function pct(x, d) { return x == null ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x * 100).toFixed(d == null ? 2 : d) + '%'; }
   function signed(x) { return x == null ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + money(Math.abs(x)); }
+  function won(x) { return x == null ? '–' : '₩' + Math.round(x).toLocaleString('en-US'); }
+  function signedWon(x) { return x == null ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + won(Math.abs(x)); }
+  // 원화로 볼 때 매매·보유 손익과 매수가·매도가는 사고판 날의 환율로 계산한 값(_krw)을 쓴다
+  function pnlCell(o) { var k = krwMode() && o.pnl_krw != null, v = k ? o.pnl_krw : o.pnl; return col(v, k ? signedWon(v) : signed(v)); }
+  function price(o, key) { return krwMode() && o[key + '_krw'] != null ? won(o[key + '_krw']) : money(o[key]); }
+  function retCell(t) { return krwMode() && t.ret_krw != null ? col(t.ret_krw, pct(t.ret_krw)) : col(t.pnl, pct(t.exit / t.entry - 1)); }
   function cls(x) { return x > 0 ? 'up' : x < 0 ? 'down' : ''; }
   function col(x, s) { return '<span class="' + cls(x) + '">' + s + '</span>'; }
   var REASON = { stop: '손절', risk_halt: '낙폭 정지', risk_warn_halve: '낙폭 경고 축소' };
@@ -369,7 +420,7 @@ footer p { margin: 0 0 4px; }
         D.dates.map(function (d, i) { var p = i ? EQ[i - 1] : initial, ch = EQ[i] - p;
           return [d, money(EQ[i]), col(ch, signed(ch)), col(ch, pct(ch / p)), BEN ? money(BEN[i]) : '–', pct(D.dds[i])]; }).slice(-20).reverse(), '') + '</details></div>' +
       '<div><h2>보유 종목</h2>' + table('현재 보유 종목', [['종목', 1], ['수량'], ['평가액'], ['평가 손익']],
-        D.positions.map(function (p) { return ['<b>' + esc(p.symbol) + '</b>', p.qty, money(p.value), col(p.pnl, signed(p.pnl))]; }),
+        D.positions.map(function (p) { return ['<b>' + esc(p.symbol) + '</b>', p.qty, money(p.value), pnlCell(p)]; }),
         '보유 종목이 없습니다. 다음 점검일에 조건이 맞으면 매수 주문이 나갑니다.') +
       '<h3>다음 거래일 주문</h3>' + table('다음 거래일 주문', [['종목', 1], ['방향', 1], ['수량'], ['사유', 1]],
         D.pending.map(function (o) { return ['<b>' + esc(o.symbol) + '</b>', side(o.side), o.qty, reason(o.reason)]; }), '대기 중인 주문이 없습니다.') + '</div></div>';
@@ -380,29 +431,29 @@ footer p { margin: 0 0 4px; }
     b = '<div class="plot"><div class="plothead"><p class="sublabel">고점 대비 낙폭</p>' + rangeBtns + '</div><div class="chart" id="c2"></div></div><h2 class="gap">손실 원인</h2>';
     if (!Ls.closed.length && !Ls.held.length) b += '<div class="empty">손실로 끝난 거래도, 평가 손실 중인 보유도 없습니다.</div>';
     else {
-      b += '<p class="note">손실로 끝난 거래 ' + Ls.closed.length + '건, 합계 ' + col(Ls.total, signed(Ls.total)) + '. 원인은 가격 자료로 잰 사실에 따라 자동으로 붙입니다' +
+      b += '<p class="note">손실로 끝난 거래 ' + Ls.closed.length + '건, 합계 ' + pnlCell({ pnl: Ls.total, pnl_krw: Ls.total_krw }) + '. ' + (krwMode() ? '손실 여부는 달러 손익으로 가리고, 금액은 사고판 날 환율로 계산한 원화입니다. ' : '') + '원인은 가격 자료로 잰 사실에 따라 자동으로 붙입니다' +
         (Ls.has_prices ? '' : '(시세가 없어 청산 방식만 표시)') + '. 새 규칙의 후보일 뿐이며, 규칙으로 넣으려면 검증 기준을 통과해야 합니다.</p>';
       if (Ls.summary.length) b += '<h3>원인별 합계</h3>' + table('손실 원인별 합계', [['대표 원인', 1], ['건수'], ['손익'], ['살펴볼 점', 2]], Ls.summary.map(function (x) {
-        return ['<b>' + esc(x.cause) + '</b>', x.n, col(x.pnl, signed(x.pnl)), esc(x.hint)]; }), '');
+        return ['<b>' + esc(x.cause) + '</b>', x.n, pnlCell(x), esc(x.hint)]; }), '');
       if (Ls.closed.length) b += '<h3>손실 거래</h3>' + table('손실로 끝난 거래', [['종목', 1], ['매도일', 1], ['손익'], ['원금 대비'], ['원인', 2], ['경위', 2]], Ls.closed.map(function (x) {
-        return ['<b>' + esc(x.symbol) + '</b>', x.exit_date, col(x.pnl, signed(x.pnl)), pct(x.impact), tags(x.tags), esc(x.text)]; }), '');
+        return ['<b>' + esc(x.symbol) + '</b>', x.exit_date, pnlCell(x), pct(krwMode() && x.impact_krw != null ? x.impact_krw : x.impact), tags(x.tags), esc(x.text)]; }), '');
       if (Ls.held.length) b += '<h3>평가 손실 중인 보유</h3>' + table('평가 손실 중인 보유', [['종목', 1], ['평가 손익'], ['원인', 2], ['경위', 2]], Ls.held.map(function (x) {
-        return ['<b>' + esc(x.symbol) + '</b>', col(x.pnl, signed(x.pnl)), tags(x.tags) || '–', esc(x.text)]; }), '');
+        return ['<b>' + esc(x.symbol) + '</b>', pnlCell(x), tags(x.tags) || '–', esc(x.text)]; }), '');
     }
     h += panel('risk', b);
 
     // 매매
-    var ts = D.trade_stats;
+    var ts = D.trade_stats, tk = krwMode() && ts.krw, tw = tk ? ts.krw : ts, sg = tk ? signedWon : signed;
     b = '<h2>보유 상세</h2>' + table('보유 종목 상세',
       [['종목', 1], ['수량'], ['평균 단가'], ['현재가'], ['평가액'], ['평가 손익'], ['손절가'], ['매수일', 1]],
-      D.positions.map(function (p) { return ['<b>' + esc(p.symbol) + '</b>', p.qty, money(p.entry), money(p.mark), money(p.value),
-        col(p.pnl, signed(p.pnl)), p.stop ? money(p.stop) : '–', p.since]; }), '보유 종목이 없습니다.') +
+      D.positions.map(function (p) { return ['<b>' + esc(p.symbol) + '</b>', p.qty, price(p, 'entry'), money(p.mark), money(p.value),
+        pnlCell(p), p.stop ? money(p.stop) : '–', p.since]; }), '보유 종목이 없습니다.') +
       '<h2 class="gap">매매 로그</h2><p class="note">' +
-      (ts.n ? '청산된 거래 ' + ts.n + '건 · 이익 ' + ts.wins + '건(' + (ts.wins / ts.n * 100).toFixed(0) + '%) · 손익 합계 ' + col(ts.total, signed(ts.total)) +
-        ' · 건당 평균 ' + col(ts.avg, signed(ts.avg)) : '매수해서 매도까지 끝난 거래가 여기에 쌓입니다.') + '</p>' +
+      (ts.n ? '청산된 거래 ' + ts.n + '건 · 이익 ' + tw.wins + '건(' + (tw.wins / ts.n * 100).toFixed(0) + '%) · 손익 합계 ' + col(tw.total, sg(tw.total)) +
+        ' · 건당 평균 ' + col(tw.avg, sg(tw.avg)) : '매수해서 매도까지 끝난 거래가 여기에 쌓입니다.') + '</p>' +
       table('청산된 거래', [['종목', 1], ['매수일', 1], ['매도일', 1], ['수량'], ['매수가'], ['매도가'], ['손익'], ['수익률'], ['사유', 1]],
-        D.trades.slice().reverse().map(function (t) { return ['<b>' + esc(t.symbol) + '</b>', t.entry_date, t.exit_date, t.qty, money(t.entry), money(t.exit),
-          col(t.pnl, signed(t.pnl)), col(t.pnl, pct(t.exit / t.entry - 1)), reason(t.reason)]; }), '아직 청산된 거래가 없습니다.') +
+        D.trades.slice().reverse().map(function (t) { return ['<b>' + esc(t.symbol) + '</b>', t.entry_date, t.exit_date, t.qty, price(t, 'entry'), price(t, 'exit'),
+          pnlCell(t), retCell(t), reason(t.reason)]; }), '아직 청산된 거래가 없습니다.') +
       '<h2 class="gap">주문 기록</h2><p class="note">판단한 날 기준. 체결은 다음 거래일 시가입니다.</p>' +
       table('주문 기록', [['판단일', 1], ['종목', 1], ['방향', 1], ['수량'], ['사유', 1]],
         D.orders.slice().reverse().map(function (o) { return [o.date, '<b>' + esc(o.symbol) + '</b>', side(o.side), o.qty, reason(o.reason)]; }), '주문이 아직 없습니다.');
@@ -415,8 +466,8 @@ footer p { margin: 0 0 4px; }
     h += panel('records', b);
 
     h += '<footer><p>만든 시각 ' + D.generated + ' · 마지막 처리일 ' + D.last_date + ' · 가상 체결 결과이며 실제 계좌가 아닙니다. 배당은 근사로 반영합니다.</p>' +
-      (D.fx ? '<p>원화로 볼 때 수익률, 자산 추이, 하루 손익은 그날 환율로 계산합니다(원화 기준). 표의 금액은 ' + D.fx.date + ' 환율(1달러 = ' +
-        D.fx.rate.toLocaleString('en-US', { maximumFractionDigits: 2 }) + '원)을 똑같이 곱한 값입니다.</p>' : '') + '</footer>';
+      (D.fx ? '<p>원화로 볼 때 수익률, 자산 추이, 하루 손익은 그날 환율로, 매매 손익과 보유 평가 손익은 사고판 날의 환율로 계산합니다(환전 수수료 제외). 현재가, 평가액, 현금은 ' + D.fx.date + ' 환율(1달러 = ' +
+        D.fx.rate.toLocaleString('en-US', { maximumFractionDigits: 2 }) + '원)을 곱한 값입니다.</p>' : '') + '</footer>';
     app.innerHTML = h;
     draw();
   }
