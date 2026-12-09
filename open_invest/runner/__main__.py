@@ -81,6 +81,8 @@ def once(args, spec: StrategySpec, store: Store, log_path: Path) -> None:
         if failed:
             say("시세를 다 받지 못해 이번에는 처리하지 않는다.", log_path)
             return
+        if not yahoo.update_fx(Path(args.data).parent / "fx"):  # 대시보드의 원화 표시용. 실패해도 처리는 계속한다
+            say("환율을 받지 못했다(대시보드의 원화 표시가 이전 환율을 쓰거나 빠진다).", log_path)
     panel = load_csv_dir(args.data, symbols)
     expected = yahoo.last_completed_session()
     latest = str(panel.dates[-1].date())
@@ -157,8 +159,10 @@ def main() -> None:
             panel = load_csv_dir(args.data, sorted(set(syms) | {"SPY"}) if syms else None)
         except Exception:
             panel = None
+        store = Store(state)
+        fx = yahoo.latest_fx(Path(args.data).parent / "fx", store.get("last_date"))
         Path(args.file).write_text(
-            build(Store(state), spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel), encoding="utf-8")
+            build(store, spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, fx), encoding="utf-8")
         print(f"대시보드를 만들었다: {args.file}")
         return
 

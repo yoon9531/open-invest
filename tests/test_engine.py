@@ -407,6 +407,7 @@ def test_dashboard_builds(tmp_path):
     assert [m[0] for m in d["months"]] == ["2024-01", "2024-02"] and abs(d["months"][1][1] + 0.05) < 1e-9
     assert abs(d["day_ret"] + 0.05) < 1e-9 and d["day_pnl"] == -50.0 and d["prev_equity"] == 1000.0
     assert d["positions"][0]["pnl"] == 50.0 and d["trade_stats"] == {"n": 1, "wins": 0, "total": -10.0, "avg": -10.0}
+    assert collect(st)["fx"] is None and collect(st, fx={"date": "2024-02-01", "rate": 1300.0})["fx"]["rate"] == 1300.0
     html = build(st)
     assert "IEF" in html and "QQQ" in html and "<!DOCTYPE html>" in html
 
@@ -435,3 +436,13 @@ def test_loss_diagnosis_tags():
     assert d["held"][0]["tags"] == ["이익 반납", "이 자산만 하락"] and "손절가까지" in d["held"][0]["text"]
     assert [s["cause"] for s in d["summary"]] == ["낙폭 한도 청산", "갭 하락 체결"]
     assert diagnose(trades, [], day(5), 1000.0)["closed"][0]["tags"] == ["기타"]  # 시세가 없어도 돈다
+
+
+def test_latest_fx(tmp_path):
+    from open_invest.data.yahoo import latest_fx
+
+    assert latest_fx(tmp_path) is None
+    (tmp_path / "USDKRW.csv").write_text("date,close\n2024-01-02,1300.5\n2024-01-03,1310.0\n")
+    assert latest_fx(tmp_path) == {"date": "2024-01-03", "rate": 1310.0}
+    assert latest_fx(tmp_path, "2024-01-02") == {"date": "2024-01-02", "rate": 1300.5}
+    assert latest_fx(tmp_path, "2023-12-31") is None

@@ -104,3 +104,30 @@ def load_dividends(path: str | Path, symbols: list[str]) -> dict[str, dict[str, 
             with open(file) as f:
                 out[sym] = {r["date"]: float(r["amount"]) for r in csv.DictReader(f)}
     return out
+
+
+def update_fx(out: str | Path, start: str = "2020-01-01") -> bool:
+    """원/달러 환율(일별 종가)을 `out/USDKRW.csv`로 저장한다. 화면 표시용이며 매매 판단에는 쓰지 않는다."""
+    try:
+        rows, _ = fetch("KRW=X", start)
+    except Exception:
+        return False
+    if not rows:
+        return False
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    with open(out / "USDKRW.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["date", "close"])
+        w.writerows((r[0], f"{r[4]:.4f}") for r in rows)
+    return True
+
+
+def latest_fx(path: str | Path, on_or_before: str | None = None) -> dict | None:
+    """가장 최근 환율 {"date", "rate"}. on_or_before를 주면 그날까지의 마지막 값. 파일이 없으면 None."""
+    file = Path(path) / "USDKRW.csv"
+    if not file.exists():
+        return None
+    with open(file, newline="") as f:
+        rows = [r for r in csv.DictReader(f) if not on_or_before or r["date"] <= on_or_before]
+    return {"date": rows[-1]["date"], "rate": float(rows[-1]["close"])} if rows else None

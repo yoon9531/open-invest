@@ -29,7 +29,7 @@ def _rows(store: Store, table: str) -> list[tuple]:
 
 
 def collect(store: Store, benchmark: dict[str, float] | None = None,
-            dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None) -> dict | None:
+            dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None) -> dict | None:
     """대시보드에 넣을 자료. 계좌가 없으면 None."""
     acct, created = store.get("account"), store.get("created")
     curve = store.equity_curve()
@@ -83,6 +83,7 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
         "halt_count": acct["guard"]["halt_count"], "dd_warn": dd_warn, "dd_halt": dd_halt,
         "dates": [c[0] for c in curve], "eq": [round(c[1], 2) for c in curve],
         "dds": [round(x, 5) for x in dds], "bench": bench, "months": months,
+        "fx": fx,  # {"date", "rate"}: 원화 표시에 쓰는 원/달러 환율. 없으면 달러로만 보인다
         "positions": positions,
         "losses": diagnose(trades, positions, curve[-1][0], initial, panel),
         "pending": [o for batch in acct["queue"] for o in batch],
@@ -97,8 +98,8 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
 
 
 def build(store: Store, benchmark: dict[str, float] | None = None,
-          dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None) -> str:
-    data = collect(store, benchmark, dd_warn, dd_halt, panel)
+          dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None) -> str:
+    data = collect(store, benchmark, dd_warn, dd_halt, panel, fx)
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     return TEMPLATE.replace("__DATA__", payload)
 
@@ -140,6 +141,10 @@ html, body { margin: 0; }
 body { background: var(--plane); color: var(--ink); font: 14px/1.5 var(--font); font-variant-numeric: tabular-nums; }
 main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 16px; }
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.cur { margin-left: auto; display: inline-flex; border: 1px solid var(--axis); border-radius: 8px; overflow: hidden; align-self: center; }
+.cur button { font: 600 13px var(--font); padding: 6px 14px; border: 0; background: transparent; color: var(--ink2); cursor: pointer; }
+.cur button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.cur button:focus-visible { outline: 2px solid var(--s1); outline-offset: -2px; }
 h1 { font-size: 20px; margin: 0; }
 h2 { font-size: 15px; margin: 0 0 10px; }
 .sub { color: var(--ink2); font-size: 13px; }
@@ -148,9 +153,9 @@ h2 { font-size: 15px; margin: 0 0 10px; }
 .tile .k { color: var(--ink2); font-size: 12px; }
 .tile .v { font-size: 22px; font-weight: 650; line-height: 1.25; }
 .tile .n { color: var(--ink2); font-size: 12px; }
-.hero { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px 32px; align-items: center; min-height: 260px; padding: 28px 32px; }
+.hero { display: flex; flex-wrap: wrap; gap: 24px 56px; align-items: center; align-content: center; min-height: 260px; padding: 28px 32px; }
 .hero .k { color: var(--ink2); font-size: 15px; font-weight: 600; }
-.hero .v { font-size: clamp(40px, 8.5vw, 84px); font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; white-space: nowrap; }
+.hero .v { font-size: clamp(38px, 7.6vw, 76px); font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; white-space: nowrap; }
 .hero .n { color: var(--ink2); font-size: 15px; margin-top: 6px; }
 .hero .arrow { font-size: 0.5em; vertical-align: 0.25em; margin-right: 0.15em; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
@@ -187,17 +192,27 @@ footer { color: var(--ink2); font-size: 12px; }
 (function () {
   var D = JSON.parse(document.getElementById('data').textContent), app = document.getElementById('app');
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function money(x) { return x == null ? '–' : '$' + Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  var CUR = 'USD';
+  try { if (D && D.fx && localStorage.getItem('oi-currency') === 'KRW') CUR = 'KRW'; } catch (e) {}
+  function money(x, whole) {
+    if (x == null) return '–';
+    if (CUR === 'KRW') return '₩' + Math.round(Number(x) * D.fx.rate).toLocaleString('en-US');
+    var d = whole ? 0 : 2;
+    return '$' + Number(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
   function pct(x, d) { return x == null ? '–' : (x > 0 ? '+' : '') + (x * 100).toFixed(d == null ? 2 : d) + '%'; }
   function signed(x) { return x == null ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + money(Math.abs(x)); }
   function cls(x) { return x > 0 ? 'up' : x < 0 ? 'down' : ''; }
   if (!D) { app.innerHTML = '<div class="card">계좌가 아직 없습니다. 구동 프로그램을 먼저 실행하세요.</div>'; return; }
 
+  function render() {
   var STATE = { normal: ['정상', 'var(--good)'], warn: ['경고: 낙폭 ' + (D.dd_warn * 100) + '% 초과', 'var(--warn)'], halt: ['정지: 사람이 풀어야 재개', 'var(--crit)'] };
   var st = STATE[D.state] || [D.state, 'var(--ink2)'];
   var h = '';
   h += '<header><h1>가상 계좌 대시보드</h1><span class="sub">전략 ' + esc(D.strategy.name) + ' v' + esc(D.strategy.version) +
-    ' · 시작 ' + D.first_date + ' · 마지막 처리일 ' + D.last_date + ' · 실제 주문 없음(가상 체결)</span></header>';
+    ' · 시작 ' + D.first_date + ' · 마지막 처리일 ' + D.last_date + ' · 실제 주문 없음(가상 체결)</span>' +
+    (D.fx ? '<span class="cur" role="group" aria-label="표시 통화"><button type="button" data-cur="USD" aria-pressed="' + (CUR === 'USD') + '">달러 $</button>' +
+      '<button type="button" data-cur="KRW" aria-pressed="' + (CUR === 'KRW') + '">원화 ₩</button></span>' : '') + '</header>';
 
   var arrow = D.day_ret > 0 ? '<span class="arrow">▲</span>' : D.day_ret < 0 ? '<span class="arrow">▼</span>' : '';
   h += '<section class="card hero"><div><div class="k">현재 금액</div><div class="v">' + money(D.equity) + '</div>' +
@@ -256,7 +271,7 @@ footer { color: var(--ink2); font-size: 12px; }
 
   h += '<section class="card"><h2>월별 수익률</h2><div class="months">' + D.months.map(function (m) {
     return '<div><div class="k">' + m[0] + '</div><div class="' + cls(m[1]) + '">' + pct(m[1]) + '</div></div>'; }).join('') + '</div></section>';
-  h += '<footer>만든 시각 ' + D.generated + ' · 가상 체결 결과이며 실제 계좌가 아닙니다. 배당은 근사로 반영합니다.</footer>';
+  h += '<footer>만든 시각 ' + D.generated + (D.fx ? ' · 원화는 모든 금액에 ' + D.fx.date + ' 환율(1달러 = ' + D.fx.rate.toLocaleString('en-US', { maximumFractionDigits: 2 }) + '원)을 똑같이 적용한 값이며 수익률은 달러 기준입니다' : '') + ' · 가상 체결 결과이며 실제 계좌가 아닙니다. 배당은 근사로 반영합니다.</footer>';
   app.innerHTML = h;
 
   function table(head, rows, empty) {
@@ -283,7 +298,9 @@ footer { color: var(--ink2); font-size: 12px; }
     var X = function (i) { return L + (n > 1 ? i / (n - 1) : 0.5) * (W - L - R); };
     var Y = function (v) { return T + (hi - v) / (hi - lo) * (H - T - B); };
     var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + opt.label + '">';
-    ticks(lo, hi, 4).forEach(function (t) {
+    var k = opt.cur && CUR === 'KRW' ? D.fx.rate : 1;  // 눈금은 표시 통화에서 딱 떨어지는 값으로 잡는다
+    ticks(lo * k, hi * k, 4).forEach(function (tk) {
+      var t = tk / k;
       s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" stroke="var(--grid)"/>' +
         '<text x="' + (L - 8) + '" y="' + (Y(t) + 4) + '" text-anchor="end">' + opt.fmt(t) + '</text>';
     });
@@ -319,11 +336,21 @@ footer { color: var(--ink2); font-size: 12px; }
   }
   var s1 = [{ name: '가상 계좌', v: D.eq, c: 'var(--s1)' }];
   if (D.bench) s1.unshift({ name: 'SPY', v: D.bench, c: 'var(--s2)' });
-  chart(document.getElementById('c1'), s1, { h: 300, label: '자산 추이', fmt: function (t) { return '$' + Math.round(t).toLocaleString('en-US'); }, tip: money,
+  chart(document.getElementById('c1'), s1, { h: 300, label: '자산 추이', cur: true, fmt: function (t) { return money(t, true); }, tip: function (v) { return money(v); },
     lines: [{ v: D.initial, c: 'var(--axis)', t: '원금' }] });
   chart(document.getElementById('c2'), [{ name: '낙폭', v: D.dds, c: 'var(--s1)', area: true, base: 0 }], { h: 200, label: '고점 대비 낙폭', zeroTop: true,
     fmt: function (t) { return (t * 100).toFixed(0) + '%'; }, tip: function (v) { return (v * 100).toFixed(2) + '%'; },
     lines: [{ v: -D.dd_warn, c: 'var(--warn)', t: '경고 −' + (D.dd_warn * 100) + '%' }, { v: -D.dd_halt, c: 'var(--crit)', t: '정지 −' + (D.dd_halt * 100) + '%' }] });
+  }
+  app.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('button[data-cur]');
+    if (!b || b.dataset.cur === CUR) return;
+    CUR = b.dataset.cur;
+    try { localStorage.setItem('oi-currency', CUR); } catch (e) {}
+    render();
+    var again = app.querySelector('button[data-cur="' + CUR + '"]'); if (again) again.focus();
+  });
+  render();
 })();
 </script>
 </body>
