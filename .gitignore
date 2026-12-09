@@ -4,7 +4,8 @@
 !.env.example
 
 # 시세 데이터와 상태 저장소: 토스 API 데이터는 제3자 배포 금지
-data/
+/data/
+/state/
 *.parquet
 *.db
 *.sqlite
