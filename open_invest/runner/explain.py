@@ -5,9 +5,24 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
+import yaml
 
 from open_invest.strategy.registry import StrategySpec
+
+
+VALIDATION_DIR = Path(__file__).resolve().parents[2] / "docs" / "research" / "validation"
+
+
+def load_validation(spec: StrategySpec, root: Path | str = VALIDATION_DIR) -> dict | None:
+    """이 전략 버전의 과거 검증 요약(비율만). 버전이 맞는 파일이 없으면 None."""
+    path = Path(root) / f"{spec.name}-v{spec.version}.yaml"
+    if not path.exists():
+        return None
+    v = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return v if v.get("strategy") == spec.name and str(v.get("version")) == str(spec.version) else None
 
 
 def _pct(x: float, digits: int = 0) -> str:
@@ -35,11 +50,11 @@ def _costs(spec: StrategySpec) -> dict:
     ]}
 
 
-def explain(spec: StrategySpec, panel=None, last_date: str | None = None) -> dict:
-    """{"summary", "sections": [{"title", "items"}], "signals": [...], "next": {...}}."""
+def explain(spec: StrategySpec, panel=None, last_date: str | None = None, validation: dict | None = None) -> dict:
+    """{"summary", "sections": [{"title", "items"}], "signals": [...], "next": {...}, "validation": {...} | None}."""
     p = spec.params
     if spec.name != "trend_basket":  # 다른 전략은 설정값을 그대로 보여 준다
-        return {"summary": f"{spec.name} v{spec.version}", "signals": [], "next": None, "sections": [
+        return {"summary": f"{spec.name} v{spec.version}", "signals": [], "next": None, "validation": validation, "sections": [
             {"title": "설정값", "items": [f"{k}: {v}" for k, v in p.items()]}, _limits(spec), _costs(spec)]}
 
     syms, ma, every = list(p["symbols"]), int(p.get("ma", 200)), int(p.get("rebalance_every", 21))
@@ -86,5 +101,5 @@ def explain(spec: StrategySpec, panel=None, last_date: str | None = None) -> dic
     return {
         "summary": f"주식·국채·금 ETF {len(syms)}개에 같은 비중을 배정하고, 각 자산이 {ma}일 평균 위에 있을 때만 담는 추세 추종 전략이다. "
                    "오름세인 자산만 들고, 꺾인 자산의 몫은 현금으로 돌려 큰 하락을 피한다.",
-        "ma": ma, "sections": sections, "signals": signals, "next": nxt,
+        "ma": ma, "sections": sections, "signals": signals, "next": nxt, "validation": validation,
     }

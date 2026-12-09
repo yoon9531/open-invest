@@ -516,3 +516,17 @@ def test_explain_strategy():
     text = " ".join(i for s in a["sections"] for i in s["items"])
     assert "16.3%" in text and "15%" in text and "21거래일" in text  # 숫자는 전략 파일에서 온다
     assert explain(spec)["signals"] == [] and explain(spec)["next"] is None
+
+
+def test_validation_summary_matches_version(tmp_path):
+    from dataclasses import replace
+
+    from open_invest.runner.explain import explain, load_validation
+    from open_invest.strategy.registry import load_spec
+
+    spec = load_spec("strategies/trend_basket.yaml")
+    v = load_validation(spec)
+    assert v and v["periods"][0]["strategy"]["mdd"] <= spec.limits.dd_halt  # 검증 낙폭은 정지선 안
+    assert explain(spec, validation=v)["validation"] is v
+    assert load_validation(spec, tmp_path) is None  # 파일이 없으면 보여 주지 않는다
+    assert load_validation(replace(spec, version=spec.version + 1)) is None  # 다른 버전의 결과를 빌려 쓰지 않는다

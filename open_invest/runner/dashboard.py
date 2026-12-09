@@ -589,6 +589,20 @@ footer p { margin: 0 0 4px; }
             return { c: [sym(x.symbol), pct(x.gap), x.on ? '평균 위 · 담는 조건 충족' : '평균 아래 · 담지 않음', held[x.symbol] ? '보유 중' : '–'], d: kv(about(x.symbol)) }; }), '');
       }
       A.sections.forEach(function (sec) { b += '<h3>' + esc(sec.title) + '</h3><ul>' + sec.items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'; });
+      if (A.validation) {  // 과거 검증 결과. 금액 없이 비율만
+        var V = A.validation, plain = function (x, d) { return x == null ? '–' : (x * 100).toFixed(d == null ? 1 : d) + '%'; }, vr = [];
+        (V.periods || []).forEach(function (q) {
+          [['전략', q.strategy], ['SPY 보유', q.spy]].forEach(function (w) { if (w[1]) vr.push([esc(q.label) + ' · ' + w[0], plain(w[1].cagr), plain(w[1].mdd), w[1].calmar == null ? '–' : w[1].calmar.toFixed(2)]); });
+        });
+        b += '<h3>과거 검증 결과</h3><p class="note">' + esc(V.method || '') + ' ' + (V.periods || []).map(function (q) { return esc(q.label) + ': ' + esc(q.range); }).join(', ') + '.</p>' +
+          table('과거 검증 결과', [['구간', 1], ['연수익률'], ['최대 낙폭'], ['수익 ÷ 낙폭']], vr, '');
+        var li = [];
+        if (V.final) li.push('설정을 정한 뒤 한 번만 열어 본 기간(' + esc(V.final.range) + '): 전략 ' + pct(V.final.strategy.total, 1) + ', 최대 낙폭 ' + plain(V.final.strategy.mdd) + (V.final.spy ? '. 같은 기간 SPY ' + pct(V.final.spy.total, 1) : '') + '.');
+        (V.notes || []).forEach(function (x) { li.push(esc(x)); });
+        li.push('수익 ÷ 낙폭은 연수익률을 최대 낙폭으로 나눈 값(칼마 지수)이다. 클수록 같은 낙폭에서 더 벌었다는 뜻이다.');
+        li.push('과거 자료로 계산한 값이며 앞으로의 수익을 보장하지 않는다. 출처: ' + esc(V.source || '') + ' (' + esc(V.date || '') + ').');
+        b += '<ul>' + li.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>';
+      }
       var syms = Object.keys(D.names || {}).filter(function (s) { return info(s).why; });
       if (syms.length) b += '<h3>종목별로 담는 이유</h3>' + table('담는 종목과 이유', [['종목', 1], ['왜 담는가', 2]], syms.map(function (s) { var x = info(s);
         return { c: [sym(s), esc(x.why)], d: kv([['정식 이름', esc(x.name)], ['무엇인가', esc(x.ko)]]) }; }), '');

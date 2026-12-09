@@ -187,7 +187,7 @@ def main() -> None:
         return
     if args.command == "dashboard":
         from open_invest.runner.dashboard import build
-        from open_invest.runner.explain import explain
+        from open_invest.runner.explain import explain, load_validation
         from open_invest.runner.report import weekly
 
         if not args.file:
@@ -209,7 +209,7 @@ def main() -> None:
         made = weekly(store, spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, git_commit())
         Path(args.file).write_text(
             build(store, spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, fx,
-                  symbol_names(Path(args.universe).parent / "names.csv"), made[1] if made else None, explain(spec, panel, store.get("last_date"))), encoding="utf-8")
+                  symbol_names(Path(args.universe).parent / "names.csv"), made[1] if made else None, explain(spec, panel, store.get("last_date"), load_validation(spec))), encoding="utf-8")
         print(f"대시보드를 만들었다: {args.file}")
         return
 
