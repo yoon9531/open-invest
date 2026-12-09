@@ -1,7 +1,7 @@
-symbol,name,ko,why
-SPY,SPDR S&P 500 ETF Trust,미국 대형주 500종목,미국 주식 시장 전체의 상승을 따라가는 중심 자산
-QQQ,Invesco QQQ Trust,나스닥 100 기술주 중심,기술주가 강한 장에서 수익을 더하는 성장 자산
-IWM,iShares Russell 2000 ETF,미국 소형주 2000종목,대형주와 다르게 움직이는 구간을 잡아 주식 안에서 분산
-IEF,iShares 7-10 Year Treasury Bond ETF,미국 중기 국채(7~10년),주식이 내릴 때 덜 흔들리는 완충 자산
-TLT,iShares 20+ Year Treasury Bond ETF,미국 장기 국채(20년 이상),경기 침체와 금리 하락기에 오르기 쉬운 방어 자산
-GLD,SPDR Gold Shares,금 현물,주식·채권과 따로 움직여 물가 상승이나 위기 때 분산
+symbol,name,short,ko,why
+SPY,SPDR S&P 500 ETF Trust,미국 대형주,미국 대형주 500종목,미국 주식 시장 전체의 상승을 따라가는 중심 자산
+QQQ,Invesco QQQ Trust,나스닥 100,나스닥 100 기술주 중심,기술주가 강한 장에서 수익을 더하는 성장 자산
+IWM,iShares Russell 2000 ETF,미국 소형주,미국 소형주 2000종목,대형주와 다르게 움직이는 구간을 잡아 주식 안에서 분산
+IEF,iShares 7-10 Year Treasury Bond ETF,중기 국채,미국 중기 국채(7~10년),주식이 내릴 때 덜 흔들리는 완충 자산
+TLT,iShares 20+ Year Treasury Bond ETF,장기 국채,미국 장기 국채(20년 이상),경기 침체와 금리 하락기에 오르기 쉬운 방어 자산
+GLD,SPDR Gold Shares,금,금 현물,주식·채권과 따로 움직여 물가 상승이나 위기 때 분산

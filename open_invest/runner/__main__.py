@@ -51,11 +51,11 @@ def git_commit() -> str:
 
 
 def symbol_names(path: Path) -> dict[str, dict]:
-    """종목 코드 → {"name" 정식 이름, "ko" 한글 설명, "why" 담는 이유}(universe/names.csv). 파일이 없으면 빈 사전."""
+    """종목 코드 → {"name" 정식 이름, "short" 짧은 한글 이름, "ko" 설명, "why" 담는 이유}(universe/names.csv). 파일이 없으면 빈 사전."""
     if not path.exists():
         return {}
     with open(path, newline="", encoding="utf-8") as f:
-        return {r["symbol"]: {k: r.get(k) or "" for k in ("name", "ko", "why")} for r in csv.DictReader(f)}
+        return {r["symbol"]: {k: r.get(k) or "" for k in ("name", "short", "ko", "why")} for r in csv.DictReader(f)}
 
 
 def spy_index(data: str) -> dict[str, float] | None:
