@@ -45,13 +45,15 @@ def panel_from_frames(frames: dict[str, pd.DataFrame]) -> Panel:
     return Panel(**out)
 
 
-def load_csv_dir(path: str | Path) -> Panel:
-    """폴더 안의 `종목.csv` 파일들을 읽는다.
+def load_csv_dir(path: str | Path, symbols: list[str] | None = None) -> Panel:
+    """폴더 안의 `종목.csv` 파일들을 읽는다. symbols를 주면 그 종목만 읽는다.
 
     각 파일은 date,open,high,low,close,volume 열을 가진다(열 이름 대소문자 무시).
     """
     frames = {}
     for file in sorted(Path(path).glob("*.csv")):
+        if symbols is not None and file.stem.upper() not in symbols:
+            continue
         df = pd.read_csv(file)
         df.columns = [c.strip().lower() for c in df.columns]
         missing = {"date", *FIELDS} - set(df.columns)

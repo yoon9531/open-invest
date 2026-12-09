@@ -287,3 +287,80 @@ def test_trend_basket_stop_and_weights():
     assert "C" not in w or w["C"].max() == 0.0  # 이동평균 아래인 자산은 사지 않는다
     assert any(t.symbol == "B" and t.reason == "stop" for t in r.trades)  # 급락한 자산은 손절로 나간다
     assert w["B"].iloc[-1] == 0.0
+
+
+def _runner_spec(tmp_path):
+    from open_invest.strategy.registry import parse_spec
+
+    return parse_spec(
+        "name: trend_basket\nversion: 1\n"
+        "params: {symbols: [SPY, S00, S01, S02, S03], ma: 100, rebalance_every: 5, stop_pct: 0.15}\n"
+    )
+
+
+def test_runner_restart_matches_backtest(synth, tmp_path):
+    """며칠씩 끊어 돌리고 매번 저장소에서 복원해도 한 번에 돌린 백테스트와 자산 곡선이 같다."""
+    from open_invest.runner.daily import run_days
+    from open_invest.runner.store import Store
+
+    spec = _runner_spec(tmp_path)
+    start, end = synth.dates[400], synth.dates[900]
+    bt = run_backtest(synth, spec.build(), costs=spec.costs, limits=spec.limits, start=start, end=end)
+    assert len(bt.trades) > 10
+    path = tmp_path / "paper.db"
+    for step in (7, 1, 90, 3, 1000):  # 매번 저장소를 새로 열어 '재시작'을 흉내 낸다
+        store = Store(path)
+        run_days(spec, synth, store, start=start, until=end, manual_resume=False, max_days=step)
+        store.close()
+    store = Store(path)
+    assert run_days(spec, synth, store, start=start, until=end, manual_resume=False) == []  # 같은 날을 다시 처리하지 않는다
+    curve = store.equity_curve()
+    assert [d for d, *_ in curve] == [str(d.date()) for d in bt.equity.index]
+    assert [e for _, e, *_ in curve] == pytest.approx(bt.equity.to_numpy(), rel=1e-12)
+
+
+def test_runner_halt_needs_manual_resume(tmp_path):
+    from open_invest.runner.daily import resume, run_days
+    from open_invest.runner.store import Store
+    from open_invest.strategy.registry import parse_spec
+    import numpy as np
+
+    n = 400
+    px = np.concatenate([np.linspace(100, 160, 250), np.linspace(120, 60, 150)])  # 오르다가 급락 후 계속 하락
+    panel = panel_from_frames({s: frame(px, px, px, px, "2020-01-01") for s in ("A", "B", "C")})
+    spec = parse_spec("name: trend_basket\nversion: 1\nparams: {symbols: [A, B, C], ma: 50, rebalance_every: 5}\n"
+                      "risk: {max_weight: 0.4}\n")
+    store = Store(tmp_path / "paper.db")
+    days = run_days(spec, panel, store, start=panel.dates[60])
+    assert "halt" in [e for d in days for e in d.events]
+    assert days[-1].state == "halt" and days[-1].exposure == 0.0  # 전량 청산 후 스스로 풀리지 않는다
+    with pytest.raises(ValueError):
+        resume(spec, store, "")  # 사유 없이는 풀 수 없다
+    resume(spec, store, "원인 확인: 시험용 급락")
+    assert store.get("account")["guard"]["state"] == "normal"
+    assert store.recent("events", 1)[0][2] == "resume"
+
+
+def test_runner_credits_dividends_only_when_prices_restated(synth, tmp_path):
+    """배당은 전날을 배당 반영 전 가격으로 평가했을 때만 현금으로 넣는다(세후). 과거 재생에서는 넣지 않는다."""
+    from open_invest.data.bars import Panel
+    from open_invest.runner.daily import run_days
+    from open_invest.runner.store import Store
+
+    spec = _runner_spec(tmp_path)
+    start, d0, d1 = synth.dates[400], synth.dates[460], synth.dates[461]
+    live, replay = Store(tmp_path / "live.db"), Store(tmp_path / "replay.db")
+    run_days(spec, synth, live, start=start, until=d0, manual_resume=False)
+    held = live.get("account")["positions"]
+    sym, pay = sorted(held)[0], str(d1.date())
+    # 다음 날 받은 자료: 배당락일 이전 가격이 배당만큼 낮게 다시 적혀 있다
+    k = 1.0 - 1.0 / float(synth.close.at[d0, sym])
+    def restate(df):
+        df = df.copy()
+        df.loc[:d0, sym] = df.loc[:d0, sym] * k
+        return df
+    fresh = Panel(restate(synth.open), restate(synth.high), restate(synth.low), restate(synth.close), synth.volume)
+    day = run_days(spec, fresh, live, until=d1, manual_resume=False, dividends={sym: {pay: 1.0}})[0]
+    assert day.dividends == pytest.approx(held[sym]["qty"] * 1.0 * 0.85)  # 15% 원천징수 후
+    days = run_days(spec, fresh, replay, start=start, until=d1, manual_resume=False, dividends={sym: {pay: 1.0}})
+    assert all(d.dividends == 0.0 for d in days)  # 재생: 가격에 이미 배당이 들어 있다

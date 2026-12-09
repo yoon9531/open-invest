@@ -1,7 +1,7 @@
 # 미국 주식 AI 자동매매 에이전트 설계
 
 - 작성일: 2026-12-08
-- 상태: 1단계 완료 단계. 자산군 분산 추세 전략(`strategies/trend_basket.yaml`)이 검증과 최종 확인을 통과. 다음은 2단계(가상 계좌)
+- 상태: 2단계 구현 완료. 자산군 분산 추세 전략(`strategies/trend_basket.yaml`)이 검증과 최종 확인을 통과했고, 가상 계좌(`open_invest/broker/paper.py`)와 구동 프로그램(`open_invest/runner/`)이 과거 재생과 강제 종료 후 복구 시험을 통과. 다음은 가상 운용과 3단계(토스 연동)
 
 **그림으로 보기**: [전체 구조](diagrams/system-architecture.html), [전략 개선과 반영 흐름](diagrams/improvement-loop.html). 내려받아 브라우저로 열면 노드를 눌러 설명을 볼 수 있다. 원본은 같은 폴더의 `*.archify.json`이며 [Archify](https://github.com/tt-a1i/archify)로 만들었다.
 

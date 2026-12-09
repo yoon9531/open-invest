@@ -1,0 +1,165 @@
+"""가상 계좌 구동 프로그램.
+
+    python -m open_invest.runner run --update        # 시세를 받고, 새로 확정된 날을 처리(매일 한 번)
+    python -m open_invest.runner run --update --loop # 켜 둔 채로 30분마다 확인
+    python -m open_invest.runner status              # 현재 계좌 상태
+    python -m open_invest.runner resume --reason "…" # 낙폭 정지 해제(사람만)
+
+실제 주문은 나가지 않는다. 장부(state/paper.db)에서만 사고판다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+from open_invest.data import yahoo
+from open_invest.data.bars import load_csv_dir
+from open_invest.runner.daily import DaySummary, resume, run_days
+from open_invest.runner.store import Store
+from open_invest.strategy.registry import StrategySpec, load_spec
+
+DEFAULT_STRATEGY = "strategies/trend_basket.yaml"
+
+
+def needed_symbols(spec: StrategySpec) -> list[str] | None:
+    """전략이 쓰는 종목. 전략 파일에 종목 목록이 없으면 None(폴더 전체)."""
+    p = spec.params
+    syms = list(p.get("symbols") or [])
+    for key in ("regime_symbol", "risk_symbol", "safe_symbol", "park_symbol"):
+        if p.get(key):
+            syms.append(p[key])
+    return sorted(set(syms)) or None
+
+
+def say(msg: str, log_path: Path | None) -> None:
+    line = f"{datetime.now().isoformat(timespec='seconds')} {msg}"
+    print(line, flush=True)
+    if log_path:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
+
+def describe(s: DaySummary) -> list[str]:
+    out = [f"[{s.date}] 자산 {s.equity:,.2f} | 현금 {s.cash:,.2f} | 주식 비중 {s.exposure:.0%} | 한도 상태 {s.state}"]
+    if s.dividends:
+        out.append(f"  배당(세후) {s.dividends:,.2f}")
+    for t in s.fills:
+        out.append(f"  매도 체결 {t.symbol} {t.qty}주 @ {t.exit_price:,.2f} 손익 {t.pnl:+,.2f} ({t.reason})")
+    for e in s.events:
+        if e != "dividend":
+            out.append(f"  사건: {e}")
+    for o in s.orders:
+        stop = f", 손절가 {o.stop:,.2f}" if o.stop else ""
+        out.append(f"  다음 거래일 주문: {o.side} {o.symbol} {o.qty}주 ({o.reason}{stop})")
+    return out
+
+
+def once(args, spec: StrategySpec, store: Store, log_path: Path) -> None:
+    symbols = needed_symbols(spec)
+    if args.update:
+        failed = yahoo.update(symbols or yahoo.read_universe(args.universe), args.data, log=lambda m: None)
+        for f in failed:
+            say(f"시세 받기 실패 {f}", log_path)
+        if failed:
+            say("시세를 다 받지 못해 이번에는 처리하지 않는다.", log_path)
+            return
+    panel = load_csv_dir(args.data, symbols)
+    expected = yahoo.last_completed_session()
+    latest = str(panel.dates[-1].date())
+    if latest < expected:
+        say(f"주의: 시세의 마지막 날({latest})이 기대한 날({expected})보다 이르다. 휴장일이 아니면 시세가 오래된 것이다.", log_path)
+    days = run_days(spec, panel, store, initial_cash=args.initial_cash, start=args.start,
+                    dividends=yahoo.load_dividends(args.data, panel.symbols))
+    if not days:
+        say(f"새로 처리할 날이 없다(마지막 처리일 {store.get('last_date')}).", log_path)
+    for s in days[-5:] if len(days) > 5 else days:
+        for line in describe(s):
+            say(line, log_path)
+    if len(days) > 5:
+        say(f"(모두 {len(days)}일 처리, 마지막 5일만 표시)", log_path)
+    if days and days[-1].state == "halt":
+        say("낙폭 정지 상태다. 원인을 확인한 뒤 resume --reason 으로 풀기 전에는 새로 사지 않는다.", log_path)
+
+
+def status(store: Store) -> None:
+    acct = store.get("account")
+    if acct is None:
+        print("계좌가 아직 없습니다. run을 먼저 실행하세요.")
+        return
+    created, curve = store.get("created"), store.equity_curve()
+    eq = curve[-1][1]
+    g = acct["guard"]
+    print(f"전략 {store.get('strategy')} | 시작 {created['first_date']} 원금 {created['initial_cash']:,.2f}")
+    print(f"마지막 처리일 {store.get('last_date')} | 자산 {eq:,.2f} ({eq / created['initial_cash'] - 1:+.2%}) | 현금 {acct['cash']:,.2f}")
+    print(f"한도 상태 {g['state']} | 고점 대비 낙폭 {g['drawdown']:.1%} | 경고 {g['warn_count']}회, 정지 {g['halt_count']}회")
+    print("보유:")
+    for s, p in sorted(acct["positions"].items()):
+        print(f"  {s} {p['qty']}주, 평균 단가 {p['entry_price']:,.2f}, 손절가 {p['stop']:,.2f}, 매수일 {p['entry_date'][:10]}")
+    if not acct["positions"]:
+        print("  없음")
+    pending = [o for batch in acct["queue"] for o in batch]
+    print("다음 거래일 주문:" + ("" if pending else " 없음"))
+    for o in pending:
+        print(f"  {o['side']} {o['symbol']} {o['qty']}주 ({o['reason']})")
+    print("최근 사건:")
+    for _, d, k, detail in store.recent("events", 8):
+        print(f"  {d} {k} {detail}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="가상 계좌 구동 프로그램(실제 주문 없음)")
+    ap.add_argument("command", choices=["run", "status", "resume"])
+    ap.add_argument("--strategy", default=DEFAULT_STRATEGY)
+    ap.add_argument("--data", default="data/daily", help="종목별 일봉 CSV 폴더")
+    ap.add_argument("--universe", default="universe/us_large.txt")
+    ap.add_argument("--state", default="state/paper.db", help="계좌 상태 저장소")
+    ap.add_argument("--initial-cash", type=float, default=10_000.0, help="새 계좌의 시작 금액(달러)")
+    ap.add_argument("--start", help="새 계좌의 시작일(기본: 시세의 마지막 날)")
+    ap.add_argument("--update", action="store_true", help="처리 전에 시세를 새로 받는다")
+    ap.add_argument("--loop", action="store_true", help="끝내지 않고 주기적으로 반복한다")
+    ap.add_argument("--interval-min", type=int, default=30)
+    ap.add_argument("--reason", default="", help="resume: 정지를 푸는 사유")
+    args = ap.parse_args()
+
+    spec = load_spec(args.strategy)
+    state = Path(args.state)
+    log_path = state.parent / "runner.log"
+    if args.command == "status":
+        store = Store(state)
+        status(store)
+        return
+
+    # 한 번에 하나만 돈다. 두 프로그램이 같은 계좌를 동시에 움직이면 장부가 망가진다.
+    state.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(state.with_suffix(".lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("이미 다른 구동 프로그램이 이 계좌로 돌고 있습니다.")
+
+    store = Store(state)
+    if args.command == "resume":
+        resume(spec, store, args.reason)
+        say(f"정지 해제: {args.reason}", log_path)
+        return
+    say(f"시작: 전략 {spec.name} v{spec.version}, 계좌 {state}, 가상 체결(실제 주문 없음)", log_path)
+    while True:
+        try:
+            once(args, spec, store, log_path)
+        except Exception as e:  # 한 번의 실패로 죽지 않는다. 장부는 마지막으로 끝난 날 그대로다
+            say(f"오류로 이번 처리를 건너뛴다: {type(e).__name__}: {e}", log_path)
+            if not args.loop:
+                raise
+        if not args.loop:
+            break
+        time.sleep(args.interval_min * 60)
+
+
+if __name__ == "__main__":
+    main()
