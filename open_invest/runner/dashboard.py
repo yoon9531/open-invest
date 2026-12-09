@@ -31,7 +31,7 @@ def _rows(store: Store, table: str) -> list[tuple]:
 
 def collect(store: Store, benchmark: dict[str, float] | None = None,
             dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None,
-            names: dict[str, str] | None = None) -> dict | None:
+            names: dict | None = None) -> dict | None:
     """대시보드에 넣을 자료. 계좌가 없으면 None."""
     acct, created = store.get("account"), store.get("created")
     curve = store.equity_curve()
@@ -105,7 +105,7 @@ def collect(store: Store, benchmark: dict[str, float] | None = None,
         "dds": [round(x, 5) for x in dds], "bench": bench, "months": months,
         "fx": fx,  # {"date", "rate", "series"(날짜별)}: 원화 표시에 쓰는 원/달러 환율. 없으면 달러로만 보인다
         "positions": positions,
-        "names": names or {},  # 종목 코드 → 정식 이름
+        "names": names or {},  # 종목 코드 → {"name", "ko", "why"}
         "losses": losses,
         "pending": [o for batch in acct["queue"] for o in batch],
         "trades": trades,
@@ -173,7 +173,7 @@ def _add_krw(curve: list[tuple], fx: dict, initial: float, trades: list[dict], p
 
 def build(store: Store, benchmark: dict[str, float] | None = None,
           dd_warn: float = 0.10, dd_halt: float = 0.15, panel=None, fx: dict | None = None,
-          names: dict[str, str] | None = None) -> str:
+          names: dict | None = None) -> str:
     data = collect(store, benchmark, dd_warn, dd_halt, panel, fx, names)
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     return TEMPLATE.replace("__DATA__", payload)
@@ -355,7 +355,12 @@ footer p { margin: 0 0 4px; }
   function pnlCell(o) { var k = krwMode() && o.pnl_krw != null, v = k ? o.pnl_krw : o.pnl; return col(v, k ? signedWon(v) : signed(v)); }
   function price(o, key) { return krwMode() && o[key + '_krw'] != null ? won(o[key + '_krw']) : money(o[key]); }
   function retCell(t) { return krwMode() && t.ret_krw != null ? col(t.ret_krw, pct(t.ret_krw)) : col(t.pnl, pct(t.exit / t.entry - 1)); }
-  function sym(s) { var nm = D.names && D.names[s]; return '<b>' + esc(s) + '</b>' + (nm ? '<span class="nm">' + esc(nm) + '</span>' : ''); }
+  function info(s) { var x = D.names && D.names[s]; return !x ? {} : typeof x === 'string' ? { name: x } : x; }
+  // mode 1: 좁은 표(한글 설명만), 2: 담는 이유까지, 그 밖: 정식 이름 · 한글 설명
+  function sym(s, mode) {
+    var x = info(s), line = mode === 1 ? (x.ko || x.name) : [x.name, x.ko].filter(Boolean).join(' · ');
+    return '<b>' + esc(s) + '</b>' + (line ? '<span class="nm">' + esc(line) + '</span>' : '') + (mode === 2 && x.why ? '<span class="nm">' + esc(x.why) + '</span>' : '');
+  }
   function fxCell(o) { return o.fx_krw == null ? '–' : col(o.fx_krw, signedWon(o.fx_krw)); }
   function cls(x) { return x > 0 ? 'up' : x < 0 ? 'down' : ''; }
   function col(x, s) { return '<span class="' + cls(x) + '">' + s + '</span>'; }
@@ -447,13 +452,13 @@ footer p { margin: 0 0 4px; }
         D.dates.map(function (d, i) { var p = i ? EQ[i - 1] : initial, ch = EQ[i] - p;
           return [d, money(EQ[i]), col(ch, signed(ch)), col(ch, pct(ch / p)), BEN ? money(BEN[i]) : '–', pct(D.dds[i])]; }).slice(-20).reverse(), '') + '</details></div>' +
       '<div><h2>보유 종목</h2>' + table('현재 보유 종목', [['종목', 1], ['수량'], ['평가액'], ['평가 손익']],
-        D.positions.map(function (p) { return [sym(p.symbol), p.qty, money(p.value), pnlCell(p)]; }).concat(D.positions.length ? [cashRow(0)] : []),
+        D.positions.map(function (p) { return [sym(p.symbol, 1), p.qty, money(p.value), pnlCell(p)]; }).concat(D.positions.length ? [cashRow(0)] : []),
         '보유 종목이 없습니다. 다음 점검일에 조건이 맞으면 매수 주문이 나갑니다.') +
       (SP ? '<h3>원화 손익 나눠 보기</h3>' + table('원화 손익 나눠 보기', [['구분', 1], ['금액']], [
         ['가격 변동', col(SP.price, signedWon(SP.price))], ['환율 변동 · 주식 보유분', col(SP.fx_stock, signedWon(SP.fx_stock))],
         ['환율 변동 · 달러 현금', col(SP.fx_cash, signedWon(SP.fx_cash))], ['<b>합계</b>', '<b>' + col(SP.total, signedWon(SP.total)) + '</b>']], '') : '') +
       '<h3>다음 거래일 주문</h3>' + table('다음 거래일 주문', [['종목', 1], ['방향', 1], ['수량'], ['사유', 1]],
-        D.pending.map(function (o) { return [sym(o.symbol), side(o.side), o.qty, reason(o.reason)]; }), '대기 중인 주문이 없습니다.') + '</div></div>';
+        D.pending.map(function (o) { return [sym(o.symbol, 1), side(o.side), o.qty, reason(o.reason)]; }), '대기 중인 주문이 없습니다.') + '</div></div>';
     h += panel('overview', b);
 
     // 손실·위험
@@ -476,7 +481,7 @@ footer p { margin: 0 0 4px; }
     var ts = D.trade_stats, tk = krwMode() && ts.krw, tw = tk ? ts.krw : ts, sg = tk ? signedWon : signed;
     b = '<h2>보유 상세</h2>' + table('보유 종목 상세',
       [['종목', 1], ['수량'], ['평균 단가'], ['현재가'], ['평가액'], ['평가 손익']].concat(K ? [['그중 환율 손익']] : [], [['손절가'], ['매수일', 1]]),
-      D.positions.map(function (p) { return [sym(p.symbol), p.qty, price(p, 'entry'), money(p.mark), money(p.value),
+      D.positions.map(function (p) { return [sym(p.symbol, 2), p.qty, price(p, 'entry'), money(p.mark), money(p.value),
         pnlCell(p)].concat(K ? [fxCell(p)] : [], [p.stop ? money(p.stop) : '–', p.since]); })
         .concat(D.positions.length || SP ? [K ? cashRow(1) : cashRow(1).filter(function (x, i) { return i !== 6; })] : []), '보유 종목이 없습니다.') +
       '<h2 class="gap">매매 로그</h2><p class="note">' +
@@ -491,7 +496,11 @@ footer p { margin: 0 0 4px; }
     h += panel('trades', b);
 
     // 기록
-    b = '<h2>월별 수익률</h2><p class="note">달러 기준. 막대 위 숫자가 그 달의 수익률입니다.</p>' + months() +
+    var syms = Object.keys(D.names || {}).filter(function (s) { return info(s).why; });
+    b = (syms.length ? '<h2>담는 종목과 이유</h2><p class="note">전략이 고르는 대상입니다. 각 종목은 오름세일 때만 담고, 아니면 달러 현금으로 둡니다.</p>' +
+      table('담는 종목과 이유', [['종목', 1], ['무엇인가', 1], ['왜 담는가', 2]], syms.map(function (s) { var x = info(s);
+        return ['<b>' + esc(s) + '</b><span class="nm">' + esc(x.name) + '</span>', esc(x.ko), esc(x.why)]; }), '') : '') +
+      '<h2' + (syms.length ? ' class="gap"' : '') + '>월별 수익률</h2><p class="note">달러 기준. 막대 위 숫자가 그 달의 수익률입니다.</p>' + months() +
       '<h2 class="gap">사건 기록</h2><p class="note">한도 경고와 정지, 배당, 전략 버전 변경.</p>' + table('사건 기록', [['날짜', 1], ['사건', 2], ['내용', 1]],
         D.events.slice().reverse().map(function (e) { return [e.date, esc(e.kind), esc(e.detail)]; }), '사건이 없습니다.');
     h += panel('records', b);
