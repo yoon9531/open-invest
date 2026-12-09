@@ -287,3 +287,36 @@ def test_trend_basket_stop_and_weights():
     assert "C" not in w or w["C"].max() == 0.0  # 이동평균 아래인 자산은 사지 않는다
     assert any(t.symbol == "B" and t.reason == "stop" for t in r.trades)  # 급락한 자산은 손절로 나간다
     assert w["B"].iloc[-1] == 0.0
+
+
+@pytest.mark.parametrize("model", ["ridge", "gbm", "random"])
+def test_ml_select_no_lookahead_and_bounded(synth, model):
+    pytest.importorskip("sklearn")
+    from open_invest.strategy.ml_select import MLSelect, MLSelectParams
+
+    p = MLSelectParams(model=model, top_n=5, rebalance_every=5, min_train=500, retrain_every=200)
+    st = MLSelect(p)
+    st.prepare(synth)
+    cut = synth.dates[1300]
+    tg = st.targets(cut)
+    assert sum(tg.values()) <= 0.98 + 1e-9 and (not tg or max(tg.values()) <= 0.20 + 1e-9)
+    assert len(tg) <= 5 and "SPY" not in tg  # ETF는 선별 대상이 아니다
+    if model != "random":  # 미래 참조 방지: 그날까지만 잘라 학습해도 같은 점수가 나와야 한다
+        st2 = MLSelect(p)
+        st2.prepare(synth.truncate(cut))
+        a, b = st._scores.loc[cut].dropna(), st2._scores.loc[cut].dropna()
+        assert len(a) > 0 and list(a.index) == list(b.index)
+        assert a.to_numpy() == pytest.approx(b.to_numpy())
+
+
+def test_ml_select_core_satellite_weights(synth):
+    pytest.importorskip("sklearn")
+    from open_invest.strategy.ml_select import MLSelect, MLSelectParams
+
+    st = MLSelect(MLSelectParams(model="ridge", top_n=5, min_train=500, retrain_every=200, satellite_share=0.2,
+                                 core_symbols=("SPY", "QQQ"), core_ma=100))
+    st.prepare(synth)
+    tg = st.targets(synth.dates[1300])
+    stocks = {s: w for s, w in tg.items() if s not in ("SPY", "QQQ")}
+    assert sum(stocks.values()) <= 0.98 * 0.2 + 1e-9  # 선별 몫은 위성 비중까지만
+    assert sum(tg.values()) <= 0.98 + 1e-9

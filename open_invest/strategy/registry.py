@@ -15,6 +15,7 @@ from open_invest.strategy.allocation import (
     TrendBasket, TrendBasketParams, VolTarget, VolTargetParams,
 )
 from open_invest.strategy.mean_reversion import MeanReversion, MeanReversionParams
+from open_invest.strategy.ml_select import MLSelect, MLSelectParams
 from open_invest.strategy.trend_momentum import TrendMomentum, TrendMomentumParams
 
 STRATEGIES = {
@@ -25,6 +26,7 @@ STRATEGIES = {
     "rotation": (Rotation, RotationParams),
     "trend_basket": (TrendBasket, TrendBasketParams),
     "mean_reversion": (MeanReversion, MeanReversionParams),
+    "ml_select": (MLSelect, MLSelectParams),
 }
 
 
