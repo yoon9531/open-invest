@@ -364,3 +364,21 @@ def test_runner_credits_dividends_only_when_prices_restated(synth, tmp_path):
     assert day.dividends == pytest.approx(held[sym]["qty"] * 1.0 * 0.85)  # 15% 원천징수 후
     days = run_days(spec, fresh, replay, start=start, until=d1, manual_resume=False, dividends={sym: {pay: 1.0}})
     assert all(d.dividends == 0.0 for d in days)  # 재생: 가격에 이미 배당이 들어 있다
+
+
+def test_store_text_roundtrip(tmp_path):
+    from open_invest.runner.store import Store, dump_text, load_text
+
+    a = Store(tmp_path / "a.db")
+    a.commit_day("2024-01-02", {"cash": 1.5}, 100.0, 1.5, 0.3, "normal",
+                 [("SPY", "2023-12-01", "2024-01-02", 2, 10.0, 11.0, 2.0, "trend")],
+                 [("2024-01-02", "QQQ", "buy", 1, "trend", 9.0)], [("warn", "x")])
+    a.close()
+    dump_text(tmp_path / "a.db", tmp_path / "a.sql")
+    load_text(tmp_path / "a.sql", tmp_path / "b.db")
+    b = Store(tmp_path / "b.db")
+    assert b.get("account") == {"cash": 1.5} and b.get("last_date") == "2024-01-02"
+    assert b.equity_curve() == [("2024-01-02", 100.0, 1.5, 0.3, "normal")]
+    assert len(b.recent("trades")) == len(b.recent("orders")) == len(b.recent("events")) == 1
+    b.commit_day("2024-01-03", {"cash": 2.0}, 101.0, 2.0, 0.3, "normal", [], [("2024-01-03", "IEF", "buy", 1, "trend", 0.0)], [])
+    assert [r[0] for r in b.recent("orders")] == [1, 2]

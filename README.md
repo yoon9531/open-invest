@@ -50,6 +50,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 - 주요 옵션: `--strategy`(기본 `strategies/trend_basket.yaml`), `--initial-cash`(기본 10000달러), `--start 날짜`(과거부터 재생), `--state`(기본 `state/paper.db`)
 - 상태는 `state/paper.db`(SQLite)에 하루 단위로 저장된다. 중간에 꺼져도 다시 켜면 마지막으로 처리한 날 다음부터 이어 간다. 같은 계좌로 두 개가 동시에 돌지 못하게 잠근다.
 - `state/` 폴더도 저장소에 올라가지 않는다.
+- 예약 실행용: `PY=.venv/bin/python scripts/paper_daily.sh`. 계좌 상태를 `paper-state` 브랜치의 `paper.sql`(글자 파일)에서 되살리고, 하루를 처리한 뒤 상태와 요약(`status.txt`)을 같은 브랜치에 올린다. 매번 새 환경에서 돌아도 이어진다. 가상 계좌 전용이며 실계좌 정보는 이 방식으로 올리지 않는다.
 - 배당은 시세 자료의 과거 가격이 재조정됐을 때만 세후(15% 원천징수)로 현금에 반영한다. 실제 계좌와는 지급일과 금액이 조금 다를 수 있다.
 
 ## 주의

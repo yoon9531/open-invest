@@ -4,6 +4,8 @@
     python -m open_invest.runner run --update --loop # 켜 둔 채로 30분마다 확인
     python -m open_invest.runner status              # 현재 계좌 상태
     python -m open_invest.runner resume --reason "…" # 낙폭 정지 해제(사람만)
+    python -m open_invest.runner export --file f.sql # 계좌 상태를 글자 파일로 내보내기
+    python -m open_invest.runner import --file f.sql # 내보낸 파일에서 계좌 상태 되살리기
 
 실제 주문은 나가지 않는다. 장부(state/paper.db)에서만 사고판다.
 """
@@ -20,7 +22,7 @@ from pathlib import Path
 from open_invest.data import yahoo
 from open_invest.data.bars import load_csv_dir
 from open_invest.runner.daily import DaySummary, resume, run_days
-from open_invest.runner.store import Store
+from open_invest.runner.store import Store, dump_text, load_text
 from open_invest.strategy.registry import StrategySpec, load_spec
 
 DEFAULT_STRATEGY = "strategies/trend_basket.yaml"
@@ -114,7 +116,7 @@ def status(store: Store) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="가상 계좌 구동 프로그램(실제 주문 없음)")
-    ap.add_argument("command", choices=["run", "status", "resume"])
+    ap.add_argument("command", choices=["run", "status", "resume", "export", "import"])
     ap.add_argument("--strategy", default=DEFAULT_STRATEGY)
     ap.add_argument("--data", default="data/daily", help="종목별 일봉 CSV 폴더")
     ap.add_argument("--universe", default="universe/us_large.txt")
@@ -125,6 +127,7 @@ def main() -> None:
     ap.add_argument("--loop", action="store_true", help="끝내지 않고 주기적으로 반복한다")
     ap.add_argument("--interval-min", type=int, default=30)
     ap.add_argument("--reason", default="", help="resume: 정지를 푸는 사유")
+    ap.add_argument("--file", help="export/import: 글자 파일 경로")
     args = ap.parse_args()
 
     spec = load_spec(args.strategy)
@@ -143,6 +146,11 @@ def main() -> None:
     except OSError:
         sys.exit("이미 다른 구동 프로그램이 이 계좌로 돌고 있습니다.")
 
+    if args.command in ("export", "import"):
+        if not args.file:
+            sys.exit("--file 이 필요합니다.")
+        dump_text(state, args.file) if args.command == "export" else load_text(args.file, state)
+        return
     store = Store(state)
     if args.command == "resume":
         resume(spec, store, args.reason)

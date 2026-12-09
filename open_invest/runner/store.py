@@ -71,3 +71,25 @@ class Store:
     def recent(self, table: str, n: int = 10) -> list[tuple]:
         assert table in ("trades", "orders", "events")
         return self.db.execute(f"SELECT * FROM {table} ORDER BY id DESC LIMIT ?", (n,)).fetchall()[::-1]
+
+
+def dump_text(db_path: str | Path, out: str | Path) -> None:
+    """저장소 전체를 글자 파일(SQL)로 내보낸다. 다른 곳으로 옮기거나 git에 보관할 때 쓴다."""
+    db = sqlite3.connect(db_path)
+    try:
+        Path(out).write_text("\n".join(db.iterdump()) + "\n", encoding="utf-8")
+    finally:
+        db.close()
+
+
+def load_text(src: str | Path, db_path: str | Path) -> None:
+    """dump_text로 만든 파일에서 저장소를 되살린다. 이미 있는 저장소는 덮어쓰지 않는다."""
+    db_path = Path(db_path)
+    if db_path.exists():
+        raise FileExistsError(f"{db_path} 가 이미 있다. 덮어쓰지 않는다.")
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(db_path)
+    try:
+        db.executescript(Path(src).read_text(encoding="utf-8"))
+    finally:
+        db.close()
