@@ -14,7 +14,7 @@
      맨 위 요약만 면으로 띄우고, 나머지는 여백과 가는 선으로 나눈다. */
   --plane: #f5f6f8; --surface: #ffffff; --ink: #0f172a; --ink2: #475569;
   --line: #e2e8f0; --axis: #cbd5e1; --ring: #6d28d9; --select: #e2e8f0;
-  --s1: #6d28d9; --s2: #64748b; --fill1: rgba(109,40,217,0.10);
+  --s1: #6d28d9; --s2: #64748b; --s3: #a16207; --fill1: rgba(109,40,217,0.10);
   --good: #0aac23; --warn: #b45309; --warn-ink: #ffffff; --up: #c62828; --down: #1d4ed8;
   --font: "IBM Plex Sans KR", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Segoe UI", sans-serif;
 }
@@ -23,7 +23,7 @@
     color-scheme: dark;
     --plane: #0b1120; --surface: #131a2a; --ink: #f1f5f9; --ink2: #a3afc2;
     --line: #243044; --axis: #3b4a61; --ring: #b9a5ff; --select: #334155;
-    --s1: #9273f0; --s2: #6f7c93; --fill1: rgba(146,115,240,0.18); --warn: #fbb315; --warn-ink: #0b0b0b;
+    --s1: #9273f0; --s2: #6f7c93; --s3: #b8892a; --fill1: rgba(146,115,240,0.18); --warn: #fbb315; --warn-ink: #0b0b0b;
     --up: #f26d6d; --down: #6b9cf7;
   }
 }
@@ -31,7 +31,7 @@
   color-scheme: dark;
   --plane: #0b1120; --surface: #131a2a; --ink: #f1f5f9; --ink2: #a3afc2;
   --line: #243044; --axis: #3b4a61; --ring: #b9a5ff; --select: #334155;
-  --s1: #9273f0; --s2: #6f7c93; --fill1: rgba(146,115,240,0.18); --warn: #fbb315; --warn-ink: #0b0b0b;
+  --s1: #9273f0; --s2: #6f7c93; --s3: #b8892a; --fill1: rgba(146,115,240,0.18); --warn: #fbb315; --warn-ink: #0b0b0b;
   --up: #f26d6d; --down: #6b9cf7;
 }
 * { box-sizing: border-box; }
@@ -47,6 +47,7 @@ h1 { font-size: 1.125rem; font-weight: 700; margin: 0; }
 .meta { color: var(--ink2); font-size: 0.8125rem; }
 .cur { margin-left: auto; }
 .seg { display: inline-flex; border: 1px solid var(--ink2); border-radius: 10px; padding: 2px; gap: 2px; }
+.seg[hidden] { display: none; }
 .seg button { font: 600 0.875rem var(--font); min-height: 44px; min-width: 76px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--ink2); cursor: pointer; transition: background-color .15s, color .15s; }
 .seg button:hover { color: var(--ink); }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
@@ -173,7 +174,7 @@ footer p { margin: 0 0 4px; }
 </head>
 <body>
 <main id="app"></main>
-<script id="data" type="application/json">{"krw": {"initial": 13207100.0, "equity": 13207100.0, "ret": 0.0, "day_ret": 0.0, "fx_ret": 0.0, "fx_day_ret": 0.0, "split": {"price": 0.0, "fx_stock": 0.0, "fx_cash": 0.0, "total": 0.0}}, "generated": "2026-12-09 08:06 UTC", "strategy": {"name": "trend_basket", "version": 1}, "first_date": "2026-12-08", "last_date": "2026-12-08", "initial": 10000.0, "equity": 10000.0, "cash": 10000.0, "exposure": 0.0, "prev_equity": 10000.0, "day_pnl": 0.0, "day_ret": 0.0, "ret": 0.0, "dd": 0.0, "max_dd": 0.0, "bench_ret": 0.0, "state": "normal", "warn_count": 0, "halt_count": 0, "dd_warn": 0.1, "dd_halt": 0.15, "dates": ["2026-12-08"], "eq": [10000.0], "dds": [0.0], "bench": [10000.0], "months": [["2026-12", 0.0]], "fx": {"date": "2026-12-08", "rate": 1320.71, "first_rate": 1320.71, "prev_rate": 1320.71, "series": [1320.71]}, "positions": [], "about": {"summary": "주식·국채·금 ETF 6개에 같은 비중을 배정하고, 각 자산이 200일 평균 위에 있을 때만 담는 추세 추종 전략이다. 오름세인 자산만 들고, 꺾인 자산의 몫은 현금으로 돌려 큰 하락을 피한다.", "ma": 200, "sections": [{"title": "무엇을 담나", "items": ["미리 정한 6개 ETF만 본다: SPY, QQQ, IWM, IEF, TLT, GLD. 주식, 국채, 금으로 나눠 한 자산군에 쏠리지 않게 했다.", "종목마다 계좌의 16.3%씩 같은 몫을 배정한다. 조건이 안 맞는 종목의 몫은 달러 현금으로 둔다."]}, {"title": "언제 사고파나", "items": ["21거래일(약 한 달)마다 그날 종가로 점검한다. 그 사이에는 손절과 위험 한도 말고는 건드리지 않는다.", "종가가 최근 200거래일 평균 위에 있으면 오름세로 보고 담는다. 아래에 있으면 전부 팔아 현금으로 둔다.", "주문은 점검한 다음 거래일 시가에 체결된 것으로 본다.", "이미 들고 있는 종목은 비중이 목표에서 3%p 넘게 벌어졌을 때만 맞춘다(잦은 매매를 줄이려는 것).", "살 때 매수가보다 15% 낮은 가격에 손절가를 걸어 둔다. 그 아래로 내려가면 점검일을 기다리지 않고 판다. 한 종목이 손절되면 계좌의 약 2.4%를 잃는다."]}, {"title": "왜 이런 규칙인가", "items": ["크게 떨어지는 구간은 대개 긴 평균 아래에서 이어진다. 그 구간을 피해 큰 손실을 줄이는 것이 목표다.", "대신 오르기 시작한 뒤에야 사고, 꺾인 뒤에야 팔기 때문에 꼭지와 바닥은 놓친다. 계속 오르는 장에서는 SPY만 들고 있는 것보다 뒤진다.", "오르내림이 잦은 횡보장에서는 사고팔기를 반복해 작은 손실이 쌓일 수 있다."]}, {"title": "위험 한도", "items": ["하루 손실이 2% 이상이면 다음 날 새로 사지 않는다.", "계좌가 고점에서 10% 내려오면 경고: 보유를 절반으로 줄이고 10거래일 동안 새로 사지 않는다. 낙폭이 5% 안으로 회복되면 풀린다.", "고점에서 15% 내려오면 정지: 전부 팔고 멈춘다. 다시 켜는 것은 사람이 사유를 적어야만 된다.", "이 한도는 전략 규칙보다 먼저 적용되며, 바꾸려면 성윤님 승인이 필요하다."]}, {"title": "비용 가정", "items": ["한 번 사거나 팔 때 수수료 0.10%, 스프레드 절반 2bp, 슬리피지 3bp를 불리한 쪽으로 뺀다(편도 약 0.15%, 왕복 약 0.30%).", "가정값이다. 실제 요율과 환전 수수료는 토스 연동 단계에서 확인해 바꾼다."]}, {"title": "알아 둘 점", "items": ["지금은 가상 계좌 단계다. 실제 주문은 나가지 않는다.", "전략을 바꾸려면 과거 자료로 다시 검증해 통과 기준을 모두 넘어야 한다. 통과하면 버전이 올라가고 사건 기록에 남는다.", "과거 성과가 앞으로의 수익을 보장하지 않는다."]}], "signals": [{"symbol": "SPY", "gap": -0.01157406518256865, "on": false}, {"symbol": "QQQ", "gap": -0.05117480383431361, "on": false}, {"symbol": "IWM", "gap": -0.03136241248668925, "on": false}, {"symbol": "IEF", "gap": -0.011378187134465367, "on": false}, {"symbol": "TLT", "gap": -0.023821821421893263, "on": false}, {"symbol": "GLD", "gap": -0.13612659632502688, "on": false}], "next": {"days": 4, "every": 21}, "validation": {"strategy": "trend_basket", "version": 1, "date": "2026-12-08", "source": "시험 기록부 9번", "method": "과거 3년으로 설정을 고르고 다음 1년을 운용하는 과정을 한 계좌로 이어 붙인 결과다(고를 때 보지 않은 기간의 성과). 왕복 비용 0.3% 반영.", "periods": [{"label": "전체", "range": "1996-12 ~ 2025-01", "strategy": {"cagr": 0.041, "mdd": 0.141, "calmar": 0.29}, "spy": {"cagr": 0.094, "mdd": 0.551, "calmar": 0.17}}, {"label": "2009년 이후", "range": "2009-01 ~ 2025-01", "strategy": {"cagr": 0.055, "mdd": 0.109, "calmar": 0.5}, "spy": {"cagr": 0.142, "mdd": 0.337, "calmar": 0.42}}], "final": {"range": "2025-01-14 ~ 2026-12-07", "strategy": {"total": 0.136, "mdd": 0.071}, "spy": {"total": 0.263}}, "notes": ["통과 기준 11개를 모두 충족했다. 정지 0회, 경고 3회.", "평균 주식·채권·금 보유 비중은 약 51%였다. 나머지는 현금이라 수익률이 SPY보다 낮다.", "가장 큰 낙폭 14.1%는 2000~2002년에 났다. 정지선 15%까지 여유가 0.9%p뿐이다.", "비용을 3배로 잡아도 최대 낙폭은 14.9%였다."]}}, "weekly": "# 주간 리포트 2026-12-08\n\n전략 trend_basket v1 (커밋 413a63c) · 단계: 가상 계좌 · 거래일 1일 · 운용 시작 2026-12-08\n\n## 한 줄 결론\n정상 — 한도 발동이 없고 현재 낙폭은 +0.00%다.\n\n## 성과\n| | 이번 주 | 운용 시작 이후 | 같은 기간 SPY |\n|---|---|---|---|\n| 수익률 | +0.00% | +0.00% | +0.00% (이번 주 -) |\n| 최대 낙폭 | +0.00% | +0.00% | +0.00% |\n| 현재 낙폭 | - | +0.00% | - |\n| 평균 노출도 | 0% | 0% | 100% |\n\n## 거래\n- 주문 판단: 매수 0건, 매도 0건\n- 청산 0건\n- 청산 거래의 R 배수: 해당 없음\n- 누적: 청산된 거래 없음\n\n## 실행 품질\n- 가상 체결이다. 다음 거래일 시가에 비용 모델의 가정 슬리피지를 적용해 체결한 것으로 본다. 실제 슬리피지, 미체결, 장부 대조는 실계좌 단계에서 잰다.\n- 처리한 거래일 1일(이번 주), 마지막 처리일 2026-12-08\n\n## 위험 한도\n- 이번 주: 일일 손실 한도 발동 0회, 낙폭 경고 0회, 정지 0회\n- 누적: 경고 0회, 정지 0회 · 현재 상태 normal\n- 현재 위험 열(보유 종목의 손절까지 거리 합): 계좌의 0.0%\n- 가장 큰 포지션 비중: 보유 없음\n\n## 눈에 띄는 것\n없음\n\n## 다음 주에 볼 것\n- 누적 청산 0건. 전략 판단은 30건 이상 쌓인 뒤에 한다.\n", "names": {"SPY": {"name": "SPDR S&P 500 ETF Trust", "short": "미국 대형주", "ko": "미국 대형주 500종목", "why": "미국 주식 시장 전체의 상승을 따라가는 중심 자산"}, "QQQ": {"name": "Invesco QQQ Trust", "short": "나스닥 100", "ko": "나스닥 100 기술주 중심", "why": "기술주가 강한 장에서 수익을 더하는 성장 자산"}, "IWM": {"name": "iShares Russell 2000 ETF", "short": "미국 소형주", "ko": "미국 소형주 2000종목", "why": "대형주와 다르게 움직이는 구간을 잡아 주식 안에서 분산"}, "IEF": {"name": "iShares 7-10 Year Treasury Bond ETF", "short": "중기 국채", "ko": "미국 중기 국채(7~10년)", "why": "주식이 내릴 때 덜 흔들리는 완충 자산"}, "TLT": {"name": "iShares 20+ Year Treasury Bond ETF", "short": "장기 국채", "ko": "미국 장기 국채(20년 이상)", "why": "경기 침체와 금리 하락기에 오르기 쉬운 방어 자산"}, "GLD": {"name": "SPDR Gold Shares", "short": "금", "ko": "금 현물", "why": "주식·채권과 따로 움직여 물가 상승이나 위기 때 분산"}}, "losses": {"closed": [], "held": [], "summary": [], "total": 0, "has_prices": true, "total_krw": 0}, "pending": [], "trades": [], "trade_stats": {"n": 0, "wins": 0, "total": 0, "avg": 0.0, "krw": {"wins": 0, "total": 0, "avg": 0.0}}, "orders": [], "events": []}</script>
+<script id="data" type="application/json">{"krw": {"initial": 13202200.0, "equity": 13202200.0, "ret": 0.0, "day_ret": 0.0, "fx_ret": 0.0, "fx_day_ret": 0.0, "split": {"price": 0.0, "fx_stock": 0.0, "fx_cash": 0.0, "total": 0.0}}, "generated": "2026-12-09 08:20 UTC", "strategy": {"name": "trend_basket", "version": 1}, "first_date": "2026-12-08", "last_date": "2026-12-08", "initial": 10000.0, "equity": 10000.0, "cash": 10000.0, "exposure": 0.0, "prev_equity": 10000.0, "day_pnl": 0.0, "day_ret": 0.0, "ret": 0.0, "dd": 0.0, "max_dd": 0.0, "bench_ret": 0.0, "bench2": [10000.0], "bench2_ret": 0.0, "state": "normal", "warn_count": 0, "halt_count": 0, "dd_warn": 0.1, "dd_halt": 0.15, "dates": ["2026-12-08"], "eq": [10000.0], "dds": [0.0], "bench": [10000.0], "months": [["2026-12", 0.0]], "fx": {"date": "2026-12-08", "rate": 1320.22, "first_rate": 1320.22, "prev_rate": 1320.22, "series": [1320.22]}, "positions": [], "about": {"summary": "주식·국채·금 ETF 6개에 같은 비중을 배정하고, 각 자산이 200일 평균 위에 있을 때만 담는 추세 추종 전략이다. 오름세인 자산만 들고, 꺾인 자산의 몫은 현금으로 돌려 큰 하락을 피한다.", "ma": 200, "sections": [{"title": "무엇을 담나", "items": ["미리 정한 6개 ETF만 본다: SPY, QQQ, IWM, IEF, TLT, GLD. 주식, 국채, 금으로 나눠 한 자산군에 쏠리지 않게 했다.", "종목마다 계좌의 16.3%씩 같은 몫을 배정한다. 조건이 안 맞는 종목의 몫은 달러 현금으로 둔다."]}, {"title": "언제 사고파나", "items": ["21거래일(약 한 달)마다 그날 종가로 점검한다. 그 사이에는 손절과 위험 한도 말고는 건드리지 않는다.", "종가가 최근 200거래일 평균 위에 있으면 오름세로 보고 담는다. 아래에 있으면 전부 팔아 현금으로 둔다.", "주문은 점검한 다음 거래일 시가에 체결된 것으로 본다.", "이미 들고 있는 종목은 비중이 목표에서 3%p 넘게 벌어졌을 때만 맞춘다(잦은 매매를 줄이려는 것).", "살 때 매수가보다 15% 낮은 가격에 손절가를 걸어 둔다. 그 아래로 내려가면 점검일을 기다리지 않고 판다. 한 종목이 손절되면 계좌의 약 2.4%를 잃는다."]}, {"title": "왜 이런 규칙인가", "items": ["크게 떨어지는 구간은 대개 긴 평균 아래에서 이어진다. 그 구간을 피해 큰 손실을 줄이는 것이 목표다.", "대신 오르기 시작한 뒤에야 사고, 꺾인 뒤에야 팔기 때문에 꼭지와 바닥은 놓친다. 계속 오르는 장에서는 SPY만 들고 있는 것보다 뒤진다.", "오르내림이 잦은 횡보장에서는 사고팔기를 반복해 작은 손실이 쌓일 수 있다."]}, {"title": "위험 한도", "items": ["하루 손실이 2% 이상이면 다음 날 새로 사지 않는다.", "계좌가 고점에서 10% 내려오면 경고: 보유를 절반으로 줄이고 10거래일 동안 새로 사지 않는다. 낙폭이 5% 안으로 회복되면 풀린다.", "고점에서 15% 내려오면 정지: 전부 팔고 멈춘다. 다시 켜는 것은 사람이 사유를 적어야만 된다.", "이 한도는 전략 규칙보다 먼저 적용되며, 바꾸려면 성윤님 승인이 필요하다."]}, {"title": "비용 가정", "items": ["한 번 사거나 팔 때 수수료 0.10%, 스프레드 절반 2bp, 슬리피지 3bp를 불리한 쪽으로 뺀다(편도 약 0.15%, 왕복 약 0.30%).", "가정값이다. 실제 요율과 환전 수수료는 토스 연동 단계에서 확인해 바꾼다."]}, {"title": "알아 둘 점", "items": ["지금은 가상 계좌 단계다. 실제 주문은 나가지 않는다.", "전략을 바꾸려면 과거 자료로 다시 검증해 통과 기준을 모두 넘어야 한다. 통과하면 버전이 올라가고 사건 기록에 남는다.", "과거 성과가 앞으로의 수익을 보장하지 않는다."]}], "signals": [{"symbol": "SPY", "gap": -0.01157406518256865, "on": false}, {"symbol": "QQQ", "gap": -0.05117480129719476, "on": false}, {"symbol": "IWM", "gap": -0.03136241354526392, "on": false}, {"symbol": "IEF", "gap": -0.01137818385207734, "on": false}, {"symbol": "TLT", "gap": -0.02382182594430693, "on": false}, {"symbol": "GLD", "gap": -0.13612659632502688, "on": false}], "next": {"days": 4, "every": 21}, "validation": {"strategy": "trend_basket", "version": 1, "date": "2026-12-08", "source": "시험 기록부 9번", "method": "과거 3년으로 설정을 고르고 다음 1년을 운용하는 과정을 한 계좌로 이어 붙인 결과다(고를 때 보지 않은 기간의 성과). 왕복 비용 0.3% 반영.", "periods": [{"label": "전체", "range": "1996-12 ~ 2025-01", "strategy": {"cagr": 0.041, "mdd": 0.141, "calmar": 0.29}, "spy": {"cagr": 0.094, "mdd": 0.551, "calmar": 0.17}}, {"label": "1999-03 이후", "range": "1999-03 ~ 2025-01, QQQ 상장 이후", "qqq": {"cagr": 0.099, "mdd": 0.829, "calmar": 0.12}}, {"label": "2009년 이후", "range": "2009-01 ~ 2025-01", "strategy": {"cagr": 0.055, "mdd": 0.109, "calmar": 0.5}, "spy": {"cagr": 0.142, "mdd": 0.337, "calmar": 0.42}, "qqq": {"cagr": 0.201, "mdd": 0.351, "calmar": 0.57}}], "final": {"range": "2025-01-14 ~ 2026-12-07", "strategy": {"total": 0.136, "mdd": 0.071}, "spy": {"total": 0.263}, "qqq": {"total": 0.285, "mdd": 0.228}}, "notes": ["통과 기준 11개를 모두 충족했다. 정지 0회, 경고 3회.", "평균 주식·채권·금 보유 비중은 약 51%였다. 나머지는 현금이라 수익률이 SPY보다 낮다.", "가장 큰 낙폭 14.1%는 2000~2002년에 났다. 정지선 15%까지 여유가 0.9%p뿐이다.", "2009년 이후 구간에서는 QQQ 단순 보유가 수익 ÷ 낙폭도 전략보다 높았다(0.57 대 0.50). 다만 QQQ는 2000~2002년에 83% 하락했다.", "비용을 3배로 잡아도 최대 낙폭은 14.9%였다."]}}, "weekly": "# 주간 리포트 2026-12-08\n\n전략 trend_basket v1 (커밋 bdcdf6e) · 단계: 가상 계좌 · 거래일 1일 · 운용 시작 2026-12-08\n\n## 한 줄 결론\n정상 — 한도 발동이 없고 현재 낙폭은 +0.00%다.\n\n## 성과\n| | 이번 주 | 운용 시작 이후 | 같은 기간 SPY |\n|---|---|---|---|\n| 수익률 | +0.00% | +0.00% | +0.00% (이번 주 -) |\n| 최대 낙폭 | +0.00% | +0.00% | +0.00% |\n| 현재 낙폭 | - | +0.00% | - |\n| 평균 노출도 | 0% | 0% | 100% |\n\n## 거래\n- 주문 판단: 매수 0건, 매도 0건\n- 청산 0건\n- 청산 거래의 R 배수: 해당 없음\n- 누적: 청산된 거래 없음\n\n## 실행 품질\n- 가상 체결이다. 다음 거래일 시가에 비용 모델의 가정 슬리피지를 적용해 체결한 것으로 본다. 실제 슬리피지, 미체결, 장부 대조는 실계좌 단계에서 잰다.\n- 처리한 거래일 1일(이번 주), 마지막 처리일 2026-12-08\n\n## 위험 한도\n- 이번 주: 일일 손실 한도 발동 0회, 낙폭 경고 0회, 정지 0회\n- 누적: 경고 0회, 정지 0회 · 현재 상태 normal\n- 현재 위험 열(보유 종목의 손절까지 거리 합): 계좌의 0.0%\n- 가장 큰 포지션 비중: 보유 없음\n\n## 눈에 띄는 것\n없음\n\n## 다음 주에 볼 것\n- 누적 청산 0건. 전략 판단은 30건 이상 쌓인 뒤에 한다.\n", "names": {"SPY": {"name": "SPDR S&P 500 ETF Trust", "short": "미국 대형주", "ko": "미국 대형주 500종목", "why": "미국 주식 시장 전체의 상승을 따라가는 중심 자산"}, "QQQ": {"name": "Invesco QQQ Trust", "short": "나스닥 100", "ko": "나스닥 100 기술주 중심", "why": "기술주가 강한 장에서 수익을 더하는 성장 자산"}, "IWM": {"name": "iShares Russell 2000 ETF", "short": "미국 소형주", "ko": "미국 소형주 2000종목", "why": "대형주와 다르게 움직이는 구간을 잡아 주식 안에서 분산"}, "IEF": {"name": "iShares 7-10 Year Treasury Bond ETF", "short": "중기 국채", "ko": "미국 중기 국채(7~10년)", "why": "주식이 내릴 때 덜 흔들리는 완충 자산"}, "TLT": {"name": "iShares 20+ Year Treasury Bond ETF", "short": "장기 국채", "ko": "미국 장기 국채(20년 이상)", "why": "경기 침체와 금리 하락기에 오르기 쉬운 방어 자산"}, "GLD": {"name": "SPDR Gold Shares", "short": "금", "ko": "금 현물", "why": "주식·채권과 따로 움직여 물가 상승이나 위기 때 분산"}}, "losses": {"closed": [], "held": [], "summary": [], "total": 0, "has_prices": true, "total_krw": 0}, "pending": [], "trades": [], "trade_stats": {"n": 0, "wins": 0, "total": 0, "avg": 0.0, "krw": {"wins": 0, "total": 0, "avg": 0.0}}, "orders": [], "events": []}</script>
 <script>
 (function () {
   var D = JSON.parse(document.getElementById('data').textContent), app = document.getElementById('app');
@@ -259,7 +260,7 @@ footer p { margin: 0 0 4px; }
   }
   function shown() {
     var K = krwMode(), EQ = seriesIn(D.eq), initial = K ? D.initial * FXS[0] / D.fx.rate : D.initial;  // 첫날 자산과 같은 환율로 맞춘다
-    return { K: K, EQ: EQ, BEN: D.bench ? seriesIn(D.bench) : null, initial: initial };
+    return { K: K, EQ: EQ, BEN: D.bench ? seriesIn(D.bench) : null, BEN2: D.bench2 ? seriesIn(D.bench2) : null, initial: initial };
   }
   function monthly(EQ, initial) {  // [['25.06', 수익률], …] 달의 마지막 거래일 자산끼리 비교
     var out = [], prev = initial;
@@ -284,7 +285,7 @@ footer p { margin: 0 0 4px; }
     var h = '', S = shown(), K = S.K ? D.krw : null, EQ = S.EQ, BEN = S.BEN, initial = S.initial, n = D.dates.length;
     var prevEq = n > 1 ? EQ[n - 2] : initial;
     var dayPnl = EQ[n - 1] - prevEq, dayRet = K ? K.day_ret : D.day_ret, totRet = K ? K.ret : D.ret;
-    var spyRet = D.bench_ret == null ? null : K ? (1 + D.bench_ret) * (1 + K.fx_ret) - 1 : D.bench_ret;
+    var inCur = function (r) { return r == null ? null : K ? (1 + r) * (1 + K.fx_ret) - 1 : r; }, spyRet = inCur(D.bench_ret), qqqRet = inCur(D.bench2_ret);
     var basis = K ? '원화 기준' : '달러 기준';
 
     h += '<div class="top"><h1>가상 계좌 대시보드</h1><span class="meta">전략 ' + esc(D.strategy.name) + ' v' + esc(D.strategy.version) +
@@ -306,6 +307,7 @@ footer p { margin: 0 0 4px; }
 
     var facts = [];
     if (spyRet != null) facts.push(fact('SPY 대비', col(totRet - spyRet, pp(totRet - spyRet)), '', '계좌 ' + pct(totRet) + ' · SPY ' + pct(spyRet)));
+    if (spyRet != null && qqqRet != null) facts[0] = facts[0].replace('</div></dd>', '<br>QQQ 대비 ' + col(totRet - qqqRet, pp(totRet - qqqRet)) + ' · QQQ ' + pct(qqqRet) + '</div></dd>');
     var used = Math.min(1, -D.dd / D.dd_halt), left = Math.max(0, D.dd_halt + D.dd);
     facts.push(fact('정지선까지 남은 낙폭', (left * 100).toFixed(2) + '%p',
       '<div class="gauge' + (-D.dd >= D.dd_warn ? ' over' : '') + '" role="img" aria-label="현재 낙폭 ' + (-D.dd * 100).toFixed(2) + '%, 경고선 ' + (D.dd_warn * 100) + '%, 정지선 ' + (D.dd_halt * 100) + '%">' +
@@ -409,12 +411,12 @@ footer p { margin: 0 0 4px; }
       if (A.validation) {  // 과거 검증 결과. 금액 없이 비율만
         var V = A.validation, plain = function (x, d) { return x == null ? '–' : (x * 100).toFixed(d == null ? 1 : d) + '%'; }, vr = [];
         (V.periods || []).forEach(function (q) {
-          [['전략', q.strategy], ['SPY 보유', q.spy]].forEach(function (w) { if (w[1]) vr.push([esc(q.label) + ' · ' + w[0], plain(w[1].cagr), plain(w[1].mdd), w[1].calmar == null ? '–' : w[1].calmar.toFixed(2)]); });
+          [['전략', q.strategy], ['SPY 보유', q.spy], ['QQQ 보유', q.qqq]].forEach(function (w) { if (w[1]) vr.push([esc(q.label) + ' · ' + w[0], plain(w[1].cagr), plain(w[1].mdd), w[1].calmar == null ? '–' : w[1].calmar.toFixed(2)]); });
         });
         b += '<h3>과거 검증 결과</h3><p class="note">' + esc(V.method || '') + ' ' + (V.periods || []).map(function (q) { return esc(q.label) + ': ' + esc(q.range); }).join(', ') + '.</p>' +
           table('과거 검증 결과', [['구간', 1], ['연수익률'], ['최대 낙폭'], ['수익 ÷ 낙폭']], vr, '');
         var li = [];
-        if (V.final) li.push('설정을 정한 뒤 한 번만 열어 본 기간(' + esc(V.final.range) + '): 전략 ' + pct(V.final.strategy.total, 1) + ', 최대 낙폭 ' + plain(V.final.strategy.mdd) + (V.final.spy ? '. 같은 기간 SPY ' + pct(V.final.spy.total, 1) : '') + '.');
+        if (V.final) li.push('설정을 정한 뒤 한 번만 열어 본 기간(' + esc(V.final.range) + '): 전략 ' + pct(V.final.strategy.total, 1) + ', 최대 낙폭 ' + plain(V.final.strategy.mdd) + (V.final.spy ? '. 같은 기간 SPY ' + pct(V.final.spy.total, 1) : '') + (V.final.qqq ? ', QQQ ' + pct(V.final.qqq.total, 1) + '(최대 낙폭 ' + plain(V.final.qqq.mdd) + ')' : '') + '.');
         (V.notes || []).forEach(function (x) { li.push(esc(x)); });
         li.push('수익 ÷ 낙폭은 연수익률을 최대 낙폭으로 나눈 값(칼마 지수)이다. 클수록 같은 낙폭에서 더 벌었다는 뜻이다.');
         li.push('과거 자료로 계산한 값이며 앞으로의 수익을 보장하지 않는다. 출처: ' + esc(V.source || '') + ' (' + esc(V.date || '') + ').');
@@ -544,13 +546,14 @@ footer p { margin: 0 0 4px; }
   function draw() {
     var S = shown(), EQ = S.EQ, BEN = S.BEN, n = D.dates.length, i0 = RANGE && n > RANGE ? n - RANGE : 0;
     var dates = D.dates.slice(i0), cut = function (a) { return a.slice(i0); };
-    // 고른 기간이 시작하기 직전 값을 0%로 맞춘다. 계좌 선만 강조색, SPY는 회색 기준선
+    // 고른 기간이 시작하기 직전 값을 0%로 맞춘다. 계좌 선만 강조색, SPY는 회색 기준선, QQQ는 금색 가는 선
     var rebase = function (a, first) { var base = i0 ? a[i0 - 1] : first; return cut(a).map(function (v) { return v == null || !base ? null : v / base - 1; }); };
     var s1 = [];
+    if (S.BEN2) s1.push({ name: 'QQQ', v: rebase(S.BEN2, S.initial), c: 'var(--s3)' });
     if (BEN) s1.push({ name: 'SPY', v: rebase(BEN, S.initial), c: 'var(--s2)' });
     s1.push({ name: '가상 계좌', short: '계좌', v: rebase(EQ, S.initial), c: 'var(--s1)', w: 2.5 });
     chart(document.getElementById('c1'), dates, s1, { h: 240, hs: 200, ends: true, xaxis: true, zero: true,
-      label: '누적 수익률 비교. 가상 계좌와 SPY. 자세한 값은 아래 표로 보기에 있습니다.', fmt: axisPct, tip: function (v) { return pct(v); } });
+      label: '누적 수익률 비교. 가상 계좌와 SPY' + (S.BEN2 ? ', QQQ' : '') + '. 자세한 값은 아래 표로 보기에 있습니다.', fmt: axisPct, tip: function (v) { return pct(v); } });
     var title = document.getElementById('c3t'), unit = document.getElementById('c3u');
     if (unit) unit.hidden = BAR !== 'day';  // 수익률·금액 선택은 하루 단위에서만
     if (BAR === 'day' && UNIT === 'amt' && title) {  // 전 거래일 대비 손익 금액. 표시 통화의 금액으로 바꿔서 그린다
