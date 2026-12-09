@@ -7,6 +7,7 @@
     python -m open_invest.runner export --file f.sql # 계좌 상태를 글자 파일로 내보내기
     python -m open_invest.runner import --file f.sql # 내보낸 파일에서 계좌 상태 되살리기
     python -m open_invest.runner dashboard --file d.html # 성과와 매매 로그 대시보드(HTML 한 장)
+    python -m open_invest.runner report --file reports   # 이번 주 주간 리포트(reports/weekly-<월요일>.md)
 
 실제 주문은 나가지 않는다. 장부(state/paper.db)에서만 사고판다.
 """
@@ -137,7 +138,7 @@ def status(store: Store) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="가상 계좌 구동 프로그램(실제 주문 없음)")
-    ap.add_argument("command", choices=["run", "status", "resume", "export", "import", "dashboard"])
+    ap.add_argument("command", choices=["run", "status", "resume", "export", "import", "dashboard", "report"])
     ap.add_argument("--strategy", default=DEFAULT_STRATEGY)
     ap.add_argument("--data", default="data/daily", help="종목별 일봉 CSV 폴더")
     ap.add_argument("--universe", default="universe/us_large.txt")
@@ -148,7 +149,7 @@ def main() -> None:
     ap.add_argument("--loop", action="store_true", help="끝내지 않고 주기적으로 반복한다")
     ap.add_argument("--interval-min", type=int, default=30)
     ap.add_argument("--reason", default="", help="resume: 정지를 푸는 사유")
-    ap.add_argument("--file", help="export/import/dashboard: 파일 경로")
+    ap.add_argument("--file", help="export/import/dashboard: 파일 경로, report: 리포트를 둘 폴더")
     args = ap.parse_args()
 
     spec = load_spec(args.strategy)
@@ -157,6 +158,29 @@ def main() -> None:
     if args.command == "status":
         store = Store(state)
         status(store)
+        return
+    if args.command == "report":
+        import subprocess
+
+        from open_invest.runner.report import weekly
+
+        if not args.file:
+            sys.exit("--file 에 리포트를 둘 폴더가 필요합니다.")
+        try:
+            panel = load_csv_dir(args.data, sorted(set(needed_symbols(spec)) | {"SPY"}))
+        except Exception:
+            panel = None
+        try:
+            commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=10).stdout.strip()
+        except Exception:
+            commit = ""
+        made = weekly(Store(state), spy_index(args.data), spec.limits.dd_warn, spec.limits.dd_halt, panel, commit)
+        if not made:
+            sys.exit("계좌가 아직 없습니다.")
+        out = Path(args.file) / f"weekly-{made[0]}.md"  # 그 주 월요일 날짜. 주중에는 같은 파일을 덮어쓴다
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(made[1], encoding="utf-8")
+        print(f"주간 리포트를 만들었다: {out}")
         return
     if args.command == "dashboard":
         from open_invest.runner.dashboard import build

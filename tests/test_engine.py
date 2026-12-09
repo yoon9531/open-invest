@@ -473,3 +473,28 @@ def test_fx_series(tmp_path):
     # 환율이 없는 날은 그 전 마지막 값을 쓴다
     assert fx_series(tmp_path, ["2024-01-02", "2024-01-04", "2024-01-05"]) == [1300.5, 1310.0, 1320.0]
     assert fx_series(tmp_path, ["2024-01-01", "2024-01-02"]) is None  # 첫날보다 앞선 환율이 없다
+
+
+def test_weekly_report(tmp_path):
+    from open_invest.runner.report import weekly
+    from open_invest.runner.store import Store
+
+    st = Store(tmp_path / "r.db")
+    assert weekly(st) is None
+    guard = {"state": "normal", "warn_count": 0, "halt_count": 0}
+    empty = {"cash": 1000.0, "positions": {}, "queue": [], "guard": guard}
+    st.set("created", {"initial_cash": 1000.0, "first_date": "2024-01-26"})
+    st.set("strategy", {"name": "t", "version": 1})
+    st.commit_day("2024-01-26", empty, 1000.0, 1000.0, 0.0, "normal", [], [("2024-01-26", "IEF", "buy", 2, "trend", 40.0)], [])  # 금요일
+    st.commit_day("2024-01-29", empty, 1100.0, 1000.0, 0.0, "normal", [], [], [])  # 다음 주 월요일
+    acct = {"cash": 400.0, "guard": guard, "queue": [], "positions": {"SPY": {"qty": 5, "entry_price": 100.0, "entry_date": "2024-01-29T00:00:00", "stop": 99.0}}}
+    st.set("last_marks", {"SPY": 100.0})
+    st.commit_day("2024-01-30", acct, 990.0, 400.0, 0.5, "normal", [("IEF", "2024-01-29", "2024-01-30", 2, 50.0, 30.0, -40.0, "stop")], [], [("daily_loss_limit", "")])
+    monday, text = weekly(st, {"2024-01-26": 100.0, "2024-01-29": 101.0, "2024-01-30": 102.0})
+    assert monday == "2024-01-29" and "# 주간 리포트 2024-01-29 ~ 2024-01-30" in text
+    assert "| 수익률 | -1.00% | -1.00% | +2.00% (이번 주 +2.00%) |" in text  # 이번 주는 지난 금요일 자산(1000) 대비
+    assert "| 최대 낙폭 | -10.00% | -10.00% |" in text and "| 평균 노출도 | 25% | 17% | 100% |" in text
+    assert "청산 1건 (손절 1)" in text and "평균 -2.00" in text  # 위험 (50-40)×2=20, 손익 -40 → -2R
+    assert "주의 — 일일 손실 한도 발동 1회, 계획한 위험을 크게 넘는 손실 IEF -2.0R." in text
+    assert "SPY(손절가까지 -1.0%)" in text and "가장 큰 포지션 비중: SPY 50.5%" in text
+    assert "$" not in text and "₩" not in text  # 금액은 적지 않는다

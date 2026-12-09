@@ -2,7 +2,7 @@
 # 가상 계좌 하루 처리(예약 실행용). 실제 주문은 나가지 않는다.
 # 계좌 상태는 paper-state 브랜치의 paper.sql 에 보관한다. 매번 새 환경에서 돌아도 이어진다.
 #   1) paper-state 브랜치에서 상태를 되살린다  2) 시세를 받고 새로 확정된 날을 처리한다
-#   3) 상태, 요약, 대시보드(dashboard.html)를 paper-state 브랜치에 커밋하고 올린다
+#   3) 상태, 요약, 대시보드(dashboard.html), 주간 리포트(reports/)를 paper-state 브랜치에 커밋하고 올린다
 # 시세 파일(data/)은 올리지 않는다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -26,8 +26,9 @@ fi
 "$PY" -m open_invest.runner export --file "$WT/paper.sql"
 "$PY" -m open_invest.runner status | tee "$WT/status.txt"
 "$PY" -m open_invest.runner dashboard --file "$WT/dashboard.html"
+"$PY" -m open_invest.runner report --file "$WT/reports"  # 이번 주 주간 리포트. 금요일 마감분까지 같은 파일을 덮어쓴다
 
-git -C "$WT" add paper.sql status.txt dashboard.html
+git -C "$WT" add paper.sql status.txt dashboard.html reports
 if git -C "$WT" diff --cached --quiet; then
   echo "바뀐 것이 없어 올리지 않는다."
 else
