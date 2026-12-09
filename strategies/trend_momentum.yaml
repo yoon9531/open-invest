@@ -1,8 +1,8 @@
 # 핵심 전략: 국면 필터 + 추세·모멘텀 스윙
-# 이 파일을 바꾸는 일은 PR 승인을 거친다. 바꿀 때마다 version을 올린다.
+# 이 파일은 검증을 통과한 변경만 PR 기록을 남기고 반영한다. risk 값 변경은 성윤님 승인 사항이다. 바꿀 때마다 version을 올린다.
 name: trend_momentum
 version: 1
-status: draft  # draft → paper(가상 운용 승인) → live(실계좌 승인)
+status: draft  # draft → paper(가상 운용) → live(실계좌, 성윤님 승인)
 
 params:
   regime_symbol: SPY
