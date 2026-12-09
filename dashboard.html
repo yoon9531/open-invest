@@ -76,6 +76,10 @@ h1 { font-size: 1.125rem; font-weight: 700; margin: 0; }
 .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
 .panel[hidden] { display: none; }
 .gap { margin-top: 32px; }
+.report { max-width: 860px; }
+.report p, .report li { margin: 0 0 6px; }
+.report ul { margin: 0; padding-left: 20px; }
+.report h3 { margin-top: 26px; font-size: 0.9375rem; }
 .plothead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-bottom: 6px; }
 .plothead .legend, .plothead .sublabel { margin: 0; }
 .seg.small button { min-height: 32px; min-width: 0; padding: 0 12px; font-size: 0.8125rem; }
@@ -149,7 +153,7 @@ footer p { margin: 0 0 4px; }
 </head>
 <body>
 <main id="app"></main>
-<script id="data" type="application/json">{"krw": {"initial": 13199800.0, "equity": 13199800.0, "ret": 0.0, "day_ret": 0.0, "fx_ret": 0.0, "fx_day_ret": 0.0, "split": {"price": 0.0, "fx_stock": 0.0, "fx_cash": 0.0, "total": 0.0}}, "generated": "2026-12-09 07:37 UTC", "strategy": {"name": "trend_basket", "version": 1}, "first_date": "2026-12-08", "last_date": "2026-12-08", "initial": 10000.0, "equity": 10000.0, "cash": 10000.0, "exposure": 0.0, "prev_equity": 10000.0, "day_pnl": 0.0, "day_ret": 0.0, "ret": 0.0, "dd": 0.0, "max_dd": 0.0, "bench_ret": 0.0, "state": "normal", "warn_count": 0, "halt_count": 0, "dd_warn": 0.1, "dd_halt": 0.15, "dates": ["2026-12-08"], "eq": [10000.0], "dds": [0.0], "bench": [10000.0], "months": [["2026-12", 0.0]], "fx": {"date": "2026-12-08", "rate": 1319.98, "first_rate": 1319.98, "prev_rate": 1319.98, "series": [1319.98]}, "positions": [], "names": {"SPY": {"name": "SPDR S&P 500 ETF Trust", "ko": "미국 대형주 500종목", "why": "미국 주식 시장 전체의 상승을 따라가는 중심 자산"}, "QQQ": {"name": "Invesco QQQ Trust", "ko": "나스닥 100 기술주 중심", "why": "기술주가 강한 장에서 수익을 더하는 성장 자산"}, "IWM": {"name": "iShares Russell 2000 ETF", "ko": "미국 소형주 2000종목", "why": "대형주와 다르게 움직이는 구간을 잡아 주식 안에서 분산"}, "IEF": {"name": "iShares 7-10 Year Treasury Bond ETF", "ko": "미국 중기 국채(7~10년)", "why": "주식이 내릴 때 덜 흔들리는 완충 자산"}, "TLT": {"name": "iShares 20+ Year Treasury Bond ETF", "ko": "미국 장기 국채(20년 이상)", "why": "경기 침체와 금리 하락기에 오르기 쉬운 방어 자산"}, "GLD": {"name": "SPDR Gold Shares", "ko": "금 현물", "why": "주식·채권과 따로 움직여 물가 상승이나 위기 때 분산"}}, "losses": {"closed": [], "held": [], "summary": [], "total": 0, "has_prices": true, "total_krw": 0}, "pending": [], "trades": [], "trade_stats": {"n": 0, "wins": 0, "total": 0, "avg": 0.0, "krw": {"wins": 0, "total": 0, "avg": 0.0}}, "orders": [], "events": []}</script>
+<script id="data" type="application/json">{"krw": {"initial": 13200300.0, "equity": 13200300.0, "ret": 0.0, "day_ret": 0.0, "fx_ret": 0.0, "fx_day_ret": 0.0, "split": {"price": 0.0, "fx_stock": 0.0, "fx_cash": 0.0, "total": 0.0}}, "generated": "2026-12-09 07:41 UTC", "strategy": {"name": "trend_basket", "version": 1}, "first_date": "2026-12-08", "last_date": "2026-12-08", "initial": 10000.0, "equity": 10000.0, "cash": 10000.0, "exposure": 0.0, "prev_equity": 10000.0, "day_pnl": 0.0, "day_ret": 0.0, "ret": 0.0, "dd": 0.0, "max_dd": 0.0, "bench_ret": 0.0, "state": "normal", "warn_count": 0, "halt_count": 0, "dd_warn": 0.1, "dd_halt": 0.15, "dates": ["2026-12-08"], "eq": [10000.0], "dds": [0.0], "bench": [10000.0], "months": [["2026-12", 0.0]], "fx": {"date": "2026-12-08", "rate": 1320.03, "first_rate": 1320.03, "prev_rate": 1320.03, "series": [1320.03]}, "positions": [], "weekly": "# 주간 리포트 2026-12-08\n\n전략 trend_basket v1 (커밋 4f0501b) · 단계: 가상 계좌 · 거래일 1일 · 운용 시작 2026-12-08\n\n## 한 줄 결론\n정상 — 한도 발동이 없고 현재 낙폭은 +0.00%다.\n\n## 성과\n| | 이번 주 | 운용 시작 이후 | 같은 기간 SPY |\n|---|---|---|---|\n| 수익률 | +0.00% | +0.00% | +0.00% (이번 주 -) |\n| 최대 낙폭 | +0.00% | +0.00% | +0.00% |\n| 현재 낙폭 | - | +0.00% | - |\n| 평균 노출도 | 0% | 0% | 100% |\n\n## 거래\n- 주문 판단: 매수 0건, 매도 0건\n- 청산 0건\n- 청산 거래의 R 배수: 해당 없음\n- 누적: 청산된 거래 없음\n\n## 실행 품질\n- 가상 체결이다. 다음 거래일 시가에 비용 모델의 가정 슬리피지를 적용해 체결한 것으로 본다. 실제 슬리피지, 미체결, 장부 대조는 실계좌 단계에서 잰다.\n- 처리한 거래일 1일(이번 주), 마지막 처리일 2026-12-08\n\n## 위험 한도\n- 이번 주: 일일 손실 한도 발동 0회, 낙폭 경고 0회, 정지 0회\n- 누적: 경고 0회, 정지 0회 · 현재 상태 normal\n- 현재 위험 열(보유 종목의 손절까지 거리 합): 계좌의 0.0%\n- 가장 큰 포지션 비중: 보유 없음\n\n## 눈에 띄는 것\n없음\n\n## 다음 주에 볼 것\n- 누적 청산 0건. 전략 판단은 30건 이상 쌓인 뒤에 한다.\n", "names": {"SPY": {"name": "SPDR S&P 500 ETF Trust", "ko": "미국 대형주 500종목", "why": "미국 주식 시장 전체의 상승을 따라가는 중심 자산"}, "QQQ": {"name": "Invesco QQQ Trust", "ko": "나스닥 100 기술주 중심", "why": "기술주가 강한 장에서 수익을 더하는 성장 자산"}, "IWM": {"name": "iShares Russell 2000 ETF", "ko": "미국 소형주 2000종목", "why": "대형주와 다르게 움직이는 구간을 잡아 주식 안에서 분산"}, "IEF": {"name": "iShares 7-10 Year Treasury Bond ETF", "ko": "미국 중기 국채(7~10년)", "why": "주식이 내릴 때 덜 흔들리는 완충 자산"}, "TLT": {"name": "iShares 20+ Year Treasury Bond ETF", "ko": "미국 장기 국채(20년 이상)", "why": "경기 침체와 금리 하락기에 오르기 쉬운 방어 자산"}, "GLD": {"name": "SPDR Gold Shares", "ko": "금 현물", "why": "주식·채권과 따로 움직여 물가 상승이나 위기 때 분산"}}, "losses": {"closed": [], "held": [], "summary": [], "total": 0, "has_prices": true, "total_krw": 0}, "pending": [], "trades": [], "trade_stats": {"n": 0, "wins": 0, "total": 0, "avg": 0.0, "krw": {"wins": 0, "total": 0, "avg": 0.0}}, "orders": [], "events": []}</script>
 <script>
 (function () {
   var D = JSON.parse(document.getElementById('data').textContent), app = document.getElementById('app');
@@ -214,6 +218,7 @@ footer p { margin: 0 0 4px; }
     return vals.map(function (v, i) { return v == null ? null : v * FXS[i] / D.fx.rate; });
   }
   var TABS = [['overview', '개요'], ['risk', '손실·위험'], ['trades', '매매'], ['records', '기록']];
+  if (D.weekly) TABS.push(['weekly', '주간 리포트']);
   var TAB = 'overview', RANGE = 63;
   (function () { var hsh = (location.hash || '').slice(1); if (TABS.some(function (t) { return t[0] === hsh; })) TAB = hsh; })();
   var RANGES = [[21, '1개월'], [63, '3개월'], [252, '1년'], [0, '전체']];
@@ -323,12 +328,31 @@ footer p { margin: 0 0 4px; }
       '<h2 class="gap">사건 기록</h2><p class="note">한도 경고와 정지, 배당, 전략 버전 변경.</p>' + table('사건 기록', [['날짜', 1], ['사건', 2], ['내용', 1]],
         D.events.slice().reverse().map(function (e) { return [e.date, esc(e.kind), esc(e.detail)]; }), '사건이 없습니다.');
     h += panel('records', b);
+    if (D.weekly) h += panel('weekly', '<div class="report">' + md(D.weekly) + '</div>');
 
     h += '<footer><p>만든 시각 ' + D.generated + ' · 마지막 처리일 ' + D.last_date + ' · 가상 체결 결과이며 실제 계좌가 아닙니다. 배당은 근사로 반영합니다.</p>' +
       (D.fx ? '<p>원화로 볼 때 수익률, 자산 추이, 하루 손익은 그날 환율로, 매매 손익과 보유 평가 손익은 사고판 날의 환율로 계산합니다. 돈은 시작할 때 모두 달러로 바꿔 둔 것으로 보며, 환율 손익은 주식으로 들고 있던 동안의 몫과 달러 현금으로 있던 동안의 몫으로 나눕니다(환전 수수료 제외). 현재가, 평가액, 현금은 ' + D.fx.date + ' 환율(1달러 = ' +
         D.fx.rate.toLocaleString('en-US', { maximumFractionDigits: 2 }) + '원)을 곱한 값입니다.</p>' : '') + '</footer>';
     app.innerHTML = h;
     draw();
+  }
+
+  // 주간 리포트 본문(제목, 표, 목록, 문단만 쓰는 Markdown)을 화면 요소로 옮긴다
+  function md(text) {
+    var out = '', lines = text.split('\n'), i = 0, cells = function (l) { return l.replace(/^\||\|$/g, '').split('|').map(function (c) { return esc(c.trim()); }); };
+    while (i < lines.length) {
+      var l = lines[i];
+      if (/^# /.test(l)) { out += '<h2>' + esc(l.slice(2)) + '</h2>'; i++; }
+      else if (/^## /.test(l)) { out += '<h3>' + esc(l.slice(3)) + '</h3>'; i++; }
+      else if (/^\|/.test(l)) {
+        var head = cells(l), rows = []; i += 2;  // 둘째 줄은 구분선
+        while (i < lines.length && /^\|/.test(lines[i])) rows.push(cells(lines[i++]));
+        out += table(head.filter(Boolean).join(', ') || '표', head.map(function (x, j) { return [x || '<span class="sr">항목</span>', j ? 0 : 1]; }), rows, '');
+      }
+      else if (/^- /.test(l)) { out += '<ul>'; while (i < lines.length && /^- /.test(lines[i])) out += '<li>' + esc(lines[i++].slice(2)) + '</li>'; out += '</ul>'; }
+      else { if (l.trim()) out += '<p>' + esc(l) + '</p>'; i++; }
+    }
+    return out;
   }
 
   function months() {
