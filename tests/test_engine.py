@@ -102,7 +102,7 @@ def test_drawdown_guard_limits_losses():
     assert guarded.halt_count == 1 and guarded.warn_count == 1
     assert any(t.reason == "risk_warn_halve" for t in guarded.trades)
     assert any(t.reason == "risk_halt" for t in guarded.trades)
-    assert summarize(guarded.equity)["max_drawdown"] < 0.16
+    assert summarize(guarded.equity)["max_drawdown"] < 0.26
     assert guarded.exposure.iloc[-1] == 0.0
 
 
@@ -136,7 +136,7 @@ def test_spec_loads_and_report_runs(synth):
     from open_invest.strategy.registry import load_spec
 
     spec = load_spec("strategies/trend_momentum.yaml")
-    assert len(spec.grid) == 6 and spec.limits.dd_halt == 0.15 and spec.costs.round_trip == pytest.approx(0.003)
+    assert len(spec.grid) == 6 and spec.limits.dd_halt == 0.25 and spec.limits.dd_warn == 0.15 and spec.costs.round_trip == pytest.approx(0.003)
     assert spec.build({"top_n": 3}).p.top_n == 3
     text = render(evaluate(synth, spec, holdout_days=100), spec, "합성")
     assert "통과 기준" in text and "SPY 단순 보유" in text and "구간별" in text
@@ -330,7 +330,7 @@ def test_runner_halt_needs_manual_resume(tmp_path):
     px = np.concatenate([np.linspace(100, 160, 250), np.linspace(120, 60, 150)])  # 오르다가 급락 후 계속 하락
     panel = panel_from_frames({s: frame(px, px, px, px, "2020-01-01") for s in ("A", "B", "C")})
     spec = parse_spec("name: trend_basket\nversion: 1\nparams: {symbols: [A, B, C], ma: 50, rebalance_every: 5}\n"
-                      "risk: {max_weight: 0.4}\n")
+                      "risk: {max_weight: 0.4, dd_warn: 0.10, dd_halt: 0.15}\n")
     store = Store(tmp_path / "paper.db")
     days = run_days(spec, panel, store, start=panel.dates[60])
     assert "halt" in [e for d in days for e in d.events]

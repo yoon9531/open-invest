@@ -20,8 +20,8 @@ risk:
   risk_per_trade: 0.0075
   max_weight: 0.20
   daily_loss_limit: 0.02
-  dd_warn: 0.10
-  dd_halt: 0.15
+  dd_warn: 0.15
+  dd_halt: 0.25
 
 costs:  # 가정값. 왕복 약 0.3%
   commission_rate: 0.001
