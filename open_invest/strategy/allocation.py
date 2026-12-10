@@ -261,6 +261,26 @@ class TrendBasketParams:
     band: float = 0.03
     stop_pct: float = 0.0  # 진입가 대비 고정 손절 폭. 0이면 손절가 없음
     park_symbol: str | None = None  # 비워 둔 몫을 둘 단기 국채 ETF. None이면 현금
+    redistribute: bool = False  # 꺼진 자산의 몫을 켜진 자산에 나눠 준다(자산당 slot_cap까지). 끄면 현금으로 둔다
+    slot_cap: float = 0.20  # 재배분할 때 자산 하나의 비중 상한
+
+
+def capped_weights(raw: Mapping[str, float], total: float, cap: float) -> dict[str, float]:
+    """raw에 비례해 total을 나누되 하나가 cap을 넘지 않게 한다. 넘친 몫은 나머지에 다시 나눈다."""
+    out: dict[str, float] = {}
+    free = {k: v for k, v in raw.items() if v > 0}
+    left = total
+    while free:
+        tot = sum(free.values())
+        over = [k for k, v in free.items() if left * v / tot > cap + 1e-12]
+        if not over:
+            out.update({k: left * v / tot for k, v in free.items()})
+            break
+        for k in over:
+            out[k] = cap
+            left -= cap
+            del free[k]
+    return out
 
 
 class TrendBasket:
@@ -289,9 +309,13 @@ class TrendBasket:
         self._idx = {d: i for i, d in enumerate(panel.dates)}
 
     def targets(self, date: pd.Timestamp) -> dict[str, float]:
-        slot = self.p.max_weight / len(self.p.symbols)
         row = self._on.loc[date]
-        tg = {s: slot for s in self._syms if bool(row[s])}
+        on = [s for s in self._syms if bool(row[s])]
+        if self.p.redistribute:
+            tg = capped_weights({s: 1.0 for s in on}, self.p.max_weight, self.p.slot_cap)
+        else:
+            slot = self.p.max_weight / len(self.p.symbols)
+            tg = {s: slot for s in on}
         park = self.p.park_symbol
         if park and park in self._listed.columns and bool(self._listed.at[date, park]):
             idle = self.p.max_weight - sum(tg.values())

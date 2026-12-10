@@ -533,3 +533,29 @@ def test_validation_summary_matches_version(tmp_path):
     assert explain(spec, validation=v)["validation"] is v
     assert load_validation(spec, tmp_path) is None  # 파일이 없으면 보여 주지 않는다
     assert load_validation(replace(spec, version=spec.version + 1)) is None  # 다른 버전의 결과를 빌려 쓰지 않는다
+
+
+def test_capped_weights_respects_cap_and_total():
+    from open_invest.strategy.allocation import capped_weights
+
+    w = capped_weights({"a": 1, "b": 1, "c": 1}, 0.98, 0.20)
+    assert all(abs(v - 0.20) < 1e-9 for v in w.values())  # 켜진 것이 적으면 상한까지만, 나머지는 현금
+    w = capped_weights({s: 1 for s in "abcdef"}, 0.98, 0.20)
+    assert abs(sum(w.values()) - 0.98) < 1e-9 and max(w.values()) <= 0.20 + 1e-9
+    assert capped_weights({}, 0.98, 0.20) == {}
+
+
+def test_trend_basket_redistribute_gives_idle_share_to_on_assets():
+    up, down = np.linspace(100, 150, 120), np.linspace(150, 100, 120)
+    frames = {s: frame(up, up, up, up) for s in ("A", "B", "C", "D", "E")}
+    frames["F"] = frame(down, down, down, down)
+    p = panel_from_frames(frames)
+    from open_invest.strategy.allocation import TrendBasket, TrendBasketParams
+
+    syms = tuple("ABCDEF")
+    plain, redis = TrendBasket(TrendBasketParams(symbols=syms, ma=50)), TrendBasket(TrendBasketParams(symbols=syms, ma=50, redistribute=True))
+    plain.prepare(p), redis.prepare(p)
+    a, b = plain.targets(p.dates[-1]), redis.targets(p.dates[-1])
+    assert "F" not in a and "F" not in b
+    assert abs(sum(a.values()) - 0.98 * 5 / 6) < 1e-9  # 꺼진 몫은 현금
+    assert abs(sum(b.values()) - 0.98) < 1e-9 and max(b.values()) <= 0.20 + 1e-9  # 꺼진 몫을 나눠 받되 자산당 20%까지

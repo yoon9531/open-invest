@@ -2,7 +2,7 @@
 # 각 자산이 자기 이동평균 위에 있을 때만 보유한다. 아래면 그 몫은 현금으로 둔다.
 # 이 파일은 검증을 통과한 변경만 PR 기록을 남기고 반영한다. risk 값 변경은 성윤님 승인 사항이다. 바꿀 때마다 version을 올린다.
 name: trend_basket
-version: 2  # v2(2026-12-10): 규칙은 v1과 같고 위험 한도만 바뀜(낙폭 경고 10→15%, 정지 15→25%, 성윤님 결정)
+version: 3  # v3 후보(2026-12-10): 꺼진 자산의 몫을 켜진 자산에 재배분(자산당 20%까지). 시험 기록부 15번
 status: draft
 
 params:
@@ -12,6 +12,8 @@ params:
   rebalance_every: 21
   max_weight: 0.98
   band: 0.03
+  redistribute: true
+  slot_cap: 0.20
   stop_pct: 0.15  # 매수가 15% 아래에 고정 손절. 봇이 멈춰도 토스 조건주문이 손실을 막게 하는 용도
 
 risk:
