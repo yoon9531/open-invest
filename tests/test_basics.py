@@ -51,24 +51,24 @@ def test_guard_warn_then_halt_then_resume():
     lim = RiskLimits(warn_block_days=2, halt_days=3)
     g = RiskGuard(lim, 100.0)
     assert g.update(101.0) == [] and g.entries_allowed and g.scale == 1.0
-    # 고점 101에서 10% 이상 하락 → 경고(하루 손실 한도도 함께 걸린다)
-    assert "warn" in g.update(90.0)
+    # 고점 101에서 15% 이상 하락 → 경고(하루 손실 한도도 함께 걸린다)
+    assert "warn" in g.update(85.0)
     assert g.state is RiskState.WARN and g.must_halve and not g.entries_allowed and g.scale == 0.5
-    g.update(90.5)
+    g.update(85.5)
     assert not g.entries_allowed  # 진입 차단 기간
-    g.update(91.0)
+    g.update(86.0)
     assert g.entries_allowed  # 차단 기간이 끝나면 절반 크기로 진입 가능
-    assert "halt" in g.update(85.0)  # 15% 이상 → 정지
+    assert "halt" in g.update(75.0)  # 25% 이상 → 정지
     assert g.state is RiskState.HALT and g.must_liquidate and g.scale == 0.0
-    g.update(85.0)
-    g.update(85.0)
-    assert "halt_end" in g.update(85.0)
-    assert g.state is RiskState.NORMAL and g.peak == 85.0 and g.halt_count == 1
+    g.update(75.0)
+    g.update(75.0)
+    assert "halt_end" in g.update(75.0)
+    assert g.state is RiskState.NORMAL and g.peak == 75.0 and g.halt_count == 1
 
 
 def test_guard_warn_releases_on_recovery_and_daily_limit():
     g = RiskGuard(RiskLimits(), 100.0)
-    g.update(89.0)
+    g.update(84.0)
     assert g.state is RiskState.WARN
     assert "warn_end" in g.update(96.0)  # 낙폭 4% → 해제
     assert g.state is RiskState.NORMAL

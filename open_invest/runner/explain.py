@@ -34,7 +34,7 @@ def _limits(spec: StrategySpec) -> dict:
     return {"title": "위험 한도", "items": [
         f"하루 손실이 {_pct(lim.daily_loss_limit)} 이상이면 다음 날 새로 사지 않는다.",
         f"계좌가 고점에서 {_pct(lim.dd_warn)} 내려오면 경고: 보유를 절반으로 줄이고 {lim.warn_block_days}거래일 동안 새로 사지 않는다. "
-        f"낙폭이 {_pct(lim.warn_release)} 안으로 회복되면 풀린다.",
+        f"낙폭이 {lim.warn_release * 100:g}% 안으로 회복되면 풀린다.",
         f"고점에서 {_pct(lim.dd_halt)} 내려오면 정지: 전부 팔고 멈춘다. 다시 켜는 것은 사람이 사유를 적어야만 된다.",
         "이 한도는 전략 규칙보다 먼저 적용되며, 바꾸려면 성윤님 승인이 필요하다.",
     ]}

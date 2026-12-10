@@ -17,7 +17,7 @@ from open_invest.backtest.engine import NO_LIMITS, run_backtest
 from open_invest.backtest import robustness as rb
 from open_invest.backtest.metrics import TRADING_DAYS, summarize
 from open_invest.backtest.walkforward import WalkForwardResult, make_windows, walk_forward
-from open_invest.data.bars import Panel, load_csv_dir
+from open_invest.data.bars import FIELDS, Panel, load_csv_dir
 from open_invest.data.synthetic import make_synthetic_panel
 from open_invest.strategy.registry import StrategySpec, load_spec, parse_spec
 from open_invest.strategy.trend_momentum import BuyAndHold
@@ -62,7 +62,21 @@ def _wf_summary(wf: WalkForwardResult) -> dict:
     return s
 
 
-SUB_START = "2009-01-01"  # 전체 기간과 별도로 이 날짜 이후 구간에서도 같은 기준을 요구한다
+JUDGE_START = "2005-01-01"  # 판정 구간의 시작. 표본 외 계좌를 이 무렵부터 새로 시작한다(성윤님 결정, 2026-12-10)
+SUB_START = "2020-01-01"  # 이 날짜 이후 구간은 참고용으로 따로 보여 준다. 통과 기준에는 넣지 않는다
+WF = dict(warmup=TRADING_DAYS, train_days=3 * TRADING_DAYS, test_days=TRADING_DAYS)
+
+
+def judge_panel(panel: Panel, start: str = JUDGE_START) -> Panel:
+    """첫 시험 구간이 start 무렵에 시작하도록 앞쪽 자료를 잘라 낸다.
+
+    지표 계산 1년과 조정 3년은 start 앞의 자료로 채운다. 자료가 그만큼 없으면 그대로 돌려준다.
+    """
+    need = WF["warmup"] + WF["train_days"]
+    i = int(panel.dates.searchsorted(pd.Timestamp(start)))
+    if i <= need or i >= len(panel.dates):
+        return panel
+    return Panel(*(getattr(panel, f).iloc[i - need:] for f in FIELDS))
 
 
 def _slice_summary(equity, trades, exposure, start) -> dict:
@@ -82,13 +96,16 @@ def evaluate(
 ) -> dict:
     """워크포워드 표본 외 성과, 비용 2배 시험, SPY 단순 보유를 같은 구간에서 비교한다.
 
+    판정 구간은 JUDGE_START 이후다(judge_panel). SUB_START 이후 구간은 참고용으로만 보여 준다.
+
     마지막 holdout_days는 최종 확인 기간으로 떼어 두고 여기서는 쓰지 않는다.
     baseline을 주면 변경 전 전략을 같은 구간, 같은 비용으로 돌려 함께 보여 준다.
     robustness를 켜면 강건성 점검을 추가로 돌리고 통과 조건에 넣는다.
     """
     if holdout_days:
         panel = panel.truncate(panel.dates[-holdout_days - 1])
-    common = dict(warmup=TRADING_DAYS, train_days=3 * TRADING_DAYS, test_days=TRADING_DAYS)
+    panel = judge_panel(panel)
+    common = WF
     wf = walk_forward(panel, spec.build, spec.grid, costs=spec.costs, limits=spec.limits, record_weights=robustness, **common)
     wf2 = walk_forward(panel, spec.build, spec.grid, costs=spec.costs.scaled(2), limits=spec.limits, **common)
     start, end = wf.equity.index[0], wf.equity.index[-1]
@@ -115,12 +132,7 @@ def evaluate(
         ss = _slice_summary(wf.equity, wf.trades, wf.exposure, sub_start)
         ss2 = _slice_summary(wf2.equity, wf2.trades, wf2.exposure, sub_start)
         sb = _slice_summary(bh.equity, [], bh.exposure, sub_start)
-        sub = {"전략": ss, "비용 2배": ss2, "SPY 단순 보유": sb}
-        checks.update({
-            f"{sub_start.year}년 이후: 최대 낙폭 {spec.limits.dd_halt:.0%} 이내": ss["max_drawdown"] <= spec.limits.dd_halt,
-            f"{sub_start.year}년 이후: 칼마 지수가 SPY 이상": ss["calmar"] >= sb["calmar"],
-            f"{sub_start.year}년 이후: 비용 2배에서도 수익 양수": ss2["total_return"] > 0,
-        })
+        sub = {"전략": ss, "비용 2배": ss2, "SPY 단순 보유": sb}  # 참고용. 통과 기준에 넣지 않는다
     bh_year, prev = [], float(bh.equity.iloc[0])
     for w, _, _ in wf.selections:
         cur = float(bh.equity.loc[w.test_end])
@@ -171,7 +183,7 @@ def render(result: dict, spec: StrategySpec, source: str) -> str:
         "",
     ]
     if result["sub"]:
-        out += [f"#### {SUB_START[:4]}년 이후 구간만", "", _table(result["sub"]), ""]
+        out += [f"#### {SUB_START[:4]}년 이후 구간만(참고용, 판정에 쓰지 않음)", "", _table(result["sub"]), ""]
     rbs = result["robust"]
     if rbs:
         f, c, sh, d = rbs["fixed"], rbs["conc"], rbs["shuffle"], rbs["dsr"]
@@ -209,7 +221,8 @@ def final_check(panel: Panel, spec: StrategySpec, holdout_days: int = TRADING_DA
 
     전략 하나에 한 번만 쓴다. 결과를 보고 전략을 고치면 이 기간은 더 이상 확인용이 아니다.
     """
-    common = dict(warmup=TRADING_DAYS, train_days=3 * TRADING_DAYS, test_days=TRADING_DAYS)
+    common = WF
+    panel = judge_panel(panel)
     seen = panel.truncate(panel.dates[-holdout_days - 1])
     seen_end = make_windows(seen.dates, **common)[-1].test_end
     wf = walk_forward(panel, spec.build, spec.grid, costs=spec.costs, limits=spec.limits, tail=True, **common)

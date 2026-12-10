@@ -21,7 +21,7 @@ from open_invest.backtest.metrics import summarize
 panel = load_csv_dir("data/daily")
 panel = panel.truncate(panel.dates[-253])          # 최종 확인 기간 제외
 spec = load_spec("strategies/trend_momentum.yaml")
-r = run_backtest(panel, spec.build(), costs=spec.costs, limits=spec.limits, start="2009-01-05")
+r = run_backtest(panel, spec.build(), costs=spec.costs, limits=spec.limits, start="2005-01-03")
 print(summarize(r.equity, r.trades, r.traded_notional, r.exposure))
 print(Counter(t.reason for t in r.trades), Counter(e for _, e in r.events))
 ```

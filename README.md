@@ -43,7 +43,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/python -m open_invest.runner run --update --loop --interval-min 30
 # 자산, 보유 종목, 최근 거래와 사건
 .venv/bin/python -m open_invest.runner status
-# 낙폭 15% 정지 뒤 다시 시작(사유 필수, 사람만 실행)
+# 낙폭 25% 정지 뒤 다시 시작(사유 필수, 사람만 실행)
 .venv/bin/python -m open_invest.runner resume --reason "사유"
 ```
 
