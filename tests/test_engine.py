@@ -290,6 +290,27 @@ def test_trend_basket_stop_and_weights():
     assert w["B"].iloc[-1] == 0.0
 
 
+def test_trend_basket_per_symbol_weights():
+    from open_invest.strategy.allocation import TrendBasket, TrendBasketParams
+
+    n = 200
+    dates = pd.bdate_range("2020-01-01", periods=n)
+    def mk(px):
+        px = np.asarray(px, dtype=float)
+        return pd.DataFrame({"open": px, "high": px, "low": px, "close": px, "volume": 1e6}, index=dates)
+    up = np.linspace(100, 150, n)
+    panel = panel_from_frames({"A": mk(up), "B": mk(up), "C": mk(np.linspace(100, 70, n))})
+    p = TrendBasketParams(symbols=("A", "B", "C"), ma=50, rebalance_every=5, weights={"A": 0.30, "B": 0.10, "C": 0.10})
+    s = TrendBasket(p)
+    s.prepare(panel)
+    assert s.targets(dates[-1]) == {"A": 0.30, "B": 0.10}  # 꺾인 C의 몫은 현금으로 남는다
+    r = run_backtest(panel, TrendBasket(p), costs=FREE, limits=NO_LIMITS, record_weights=True)
+    assert r.weights["A"].iloc[150] == pytest.approx(0.30, abs=0.04)
+    assert r.weights["B"].iloc[150] == pytest.approx(0.10, abs=0.04)
+    with pytest.raises(ValueError):
+        TrendBasket(TrendBasketParams(symbols=("A", "B"), weights={"A": 0.6, "B": 0.6})).prepare(panel)
+
+
 def _runner_spec(tmp_path):
     from open_invest.strategy.registry import parse_spec
 
@@ -517,7 +538,7 @@ def test_explain_strategy():
     assert sig["SPY"]["on"] and sig["SPY"]["gap"] > 0 and not sig["TLT"]["on"]  # 오르는 자산만 조건 충족
     assert a["next"] == {"days": (21 - 259 % 21) % 21, "every": 21} and "200일 평균" in a["summary"]
     text = " ".join(i for s in a["sections"] for i in s["items"])
-    assert "16.3%" in text and "15%" in text and "21거래일" in text  # 숫자는 전략 파일에서 온다
+    assert "QQQ 30%" in text and "15%" in text and "21거래일" in text  # 숫자는 전략 파일에서 온다
     assert explain(spec)["signals"] == [] and explain(spec)["next"] is None
 
 
