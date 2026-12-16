@@ -59,10 +59,16 @@ def explain(spec: StrategySpec, panel=None, last_date: str | None = None, valida
 
     syms, ma, every = list(p["symbols"]), int(p.get("ma", 200)), int(p.get("rebalance_every", 21))
     slot, band, stop, buffer = p.get("max_weight", 0.98) / len(syms), p.get("band", 0.03), p.get("stop_pct", 0.0), p.get("buffer", 0.0)
+    weights = p.get("weights")
+    if weights:
+        slot = max(weights.values())  # 손절 한 번에 잃는 몫은 가장 큰 종목 기준으로 보여 준다
+        share = "종목마다 정해 둔 몫을 배정한다: " + ", ".join(f"{s} {_pct(weights.get(s, 0.0))}" for s in syms) + "."
+    else:
+        share = f"종목마다 계좌의 {_pct(slot, 1)}씩 같은 몫을 배정한다."
     sections = [
         {"title": "무엇을 담나", "items": [
             f"미리 정한 {len(syms)}개 ETF만 본다: {', '.join(syms)}. 주식, 국채, 금으로 나눠 한 자산군에 쏠리지 않게 했다.",
-            f"종목마다 계좌의 {_pct(slot, 1)}씩 같은 몫을 배정한다. 조건이 안 맞는 종목의 몫은 달러 현금으로 둔다.",
+            share + " 조건이 안 맞는 종목의 몫은 달러 현금으로 둔다.",
         ]},
         {"title": "언제 사고파나", "items": [
             f"{every}거래일(약 한 달)마다 그날 종가로 점검한다. 그 사이에는 손절과 위험 한도 말고는 건드리지 않는다.",
@@ -70,7 +76,7 @@ def explain(spec: StrategySpec, panel=None, last_date: str | None = None, valida
             "주문은 점검한 다음 거래일 시가에 체결된 것으로 본다.",
             f"이미 들고 있는 종목은 비중이 목표에서 {_pct(band)}p 넘게 벌어졌을 때만 맞춘다(잦은 매매를 줄이려는 것).",
         ] + ([f"살 때 매수가보다 {_pct(stop)} 낮은 가격에 손절가를 걸어 둔다. 그 아래로 내려가면 점검일을 기다리지 않고 판다. "
-              f"한 종목이 손절되면 계좌의 약 {_pct(slot * stop, 1)}를 잃는다."] if stop else [])},
+              f"한 종목이 손절되면 계좌의 " + ("최대 " if weights else "") + f"약 {_pct(slot * stop, 1)}를 잃는다."] if stop else [])},
         {"title": "왜 이런 규칙인가", "items": [
             "크게 떨어지는 구간은 대개 긴 평균 아래에서 이어진다. 그 구간을 피해 큰 손실을 줄이는 것이 목표다.",
             "대신 오르기 시작한 뒤에야 사고, 꺾인 뒤에야 팔기 때문에 꼭지와 바닥은 놓친다. 계속 오르는 장에서는 SPY만 들고 있는 것보다 뒤진다.",
@@ -99,7 +105,7 @@ def explain(spec: StrategySpec, panel=None, last_date: str | None = None, valida
                     gap = float(c.iloc[-1] / avg - 1)
                     signals.append({"symbol": s, "gap": gap, "on": bool(gap > buffer)})
     return {
-        "summary": f"주식·국채·금 ETF {len(syms)}개에 같은 비중을 배정하고, 각 자산이 {ma}일 평균 위에 있을 때만 담는 추세 추종 전략이다. "
+        "summary": f"주식·국채·금 ETF {len(syms)}개에 " + ("정해 둔 비중" if weights else "같은 비중") + f"을 배정하고, 각 자산이 {ma}일 평균 위에 있을 때만 담는 추세 추종 전략이다. "
                    "오름세인 자산만 들고, 꺾인 자산의 몫은 현금으로 돌려 큰 하락을 피한다.",
         "ma": ma, "sections": sections, "signals": signals, "next": nxt, "validation": validation,
     }

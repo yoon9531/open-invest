@@ -261,6 +261,7 @@ class TrendBasketParams:
     band: float = 0.03
     stop_pct: float = 0.0  # 진입가 대비 고정 손절 폭. 0이면 손절가 없음
     park_symbol: str | None = None  # 비워 둔 몫을 둘 단기 국채 ETF. None이면 현금
+    weights: Mapping[str, float] | None = None  # 종목별 몫. None이면 max_weight를 같은 몫으로 나눈다
 
 
 class TrendBasket:
@@ -274,6 +275,8 @@ class TrendBasket:
 
     def prepare(self, panel: Panel) -> None:
         p = self.p
+        if p.weights and sum(p.weights.values()) > p.max_weight + 1e-9:
+            raise ValueError("weights 합계가 max_weight를 넘습니다.")
         self._syms = [s for s in p.symbols if s in panel.close.columns]
         self._close = panel.close.ffill()
         c = self._close[self._syms]
@@ -289,9 +292,11 @@ class TrendBasket:
         self._idx = {d: i for i, d in enumerate(panel.dates)}
 
     def targets(self, date: pd.Timestamp) -> dict[str, float]:
+        w = self.p.weights
         slot = self.p.max_weight / len(self.p.symbols)
         row = self._on.loc[date]
-        tg = {s: slot for s in self._syms if bool(row[s])}
+        tg = {s: (float(w.get(s, 0.0)) if w else slot) for s in self._syms if bool(row[s])}
+        tg = {s: x for s, x in tg.items() if x > 0}
         park = self.p.park_symbol
         if park and park in self._listed.columns and bool(self._listed.at[date, park]):
             idle = self.p.max_weight - sum(tg.values())
